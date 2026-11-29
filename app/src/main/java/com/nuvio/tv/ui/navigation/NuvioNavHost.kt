@@ -1537,6 +1537,30 @@ private fun PlaybackNavHost(
         }
 
         forkPageComposable(Screen.LiveTv.route) {
+            // Modern Interface on: the from-scratch Live TV screens (livetv/mui). "Classic" keeps the original.
+            val modernLive = com.nuvio.tv.livetv.ui.ModernLook.on && !com.nuvio.tv.livetv.mui.MuiSession.liveClassic &&
+                com.nuvio.tv.livetv.sports.SportsWatchLaunch.singleHandoff.value == null
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.nuvio.tv.livetv.mui.MuiSession.liveClassic = false } }
+            if (modernLive) {
+                com.nuvio.tv.livetv.mui.MuiLiveTvScreen(
+                    onOpenSettings = { navController.navigate(Screen.LiveTvSettings.route) },
+                    onOpenRecordings = { navController.navigate(Screen.Recordings.route) { launchSingleTop = true } },
+                    onOpenMultiview = { navController.navigate(Screen.LiveTvMultiview.route) { launchSingleTop = true } },
+                    onOpenClassic = { com.nuvio.tv.livetv.mui.MuiSession.liveClassic = true },
+                    onReturnTo = { route ->
+                        if (!navController.popBackStack(route, inclusive = false)) {
+                            navController.navigate(route) { launchSingleTop = true }
+                        }
+                    },
+                    onReturnToSports = {
+                        navController.navigate(Screen.Sports.route) {
+                            popUpTo(navController.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            } else
             com.nuvio.tv.livetv.ui.LiveTvGuideScreen(
                 onOpenFullscreen = {
                     navController.navigate(Screen.LiveTvPlayer.route) { launchSingleTop = true }
@@ -1684,6 +1708,24 @@ private fun PlaybackNavHost(
             }
             // Live TV fork: the Sports page (scores, schedules, which of your channels show each game).
             // Modern Interface (Settings → Live TV → Look) restyles the grays here; off = no change.
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { com.nuvio.tv.livetv.mui.MuiSession.sportsClassic = false } }
+            if (sportsShown && com.nuvio.tv.livetv.ui.ModernLook.on && !com.nuvio.tv.livetv.mui.MuiSession.sportsClassic) {
+                com.nuvio.tv.livetv.mui.MuiSportsScreen(
+                    onOpenLive = { com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController) },
+                    onReturnTo = { route ->
+                        if (route == com.nuvio.tv.livetv.sports.SportsLaunch.LIVE_FULLSCREEN) {
+                            com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController)
+                        } else runCatching {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    },
+                    onOpenClassic = { com.nuvio.tv.livetv.mui.MuiSession.sportsClassic = true },
+                )
+            } else
             if (sportsShown) com.nuvio.tv.livetv.ui.ModernGuideTheme { com.nuvio.tv.livetv.sports.SportsScreen(
                 onOpenLive = { com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController) },
                 onOpenMultiview = { channelKey ->
