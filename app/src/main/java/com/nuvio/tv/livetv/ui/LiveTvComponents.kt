@@ -534,6 +534,7 @@ internal object DeadLogos {
  */
 @Composable
 internal fun ThemeGlow(modifier: Modifier = Modifier) {
+    if (ModernLook.on) return // Modern Interface: flat background, no glow
     val accent = NuvioTheme.colors.Secondary
     val top = NuvioTheme.colors.BackgroundElevated
     Box(modifier = modifier.drawBehind { drawThemeGlow(accent, top, size.width, size.height) })
