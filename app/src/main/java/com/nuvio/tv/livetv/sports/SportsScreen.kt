@@ -661,7 +661,7 @@ private fun VideoLayer(
                 val dy = slot.top - root.top
                 translate(-dx, -dy) {
                     drawGuideBackdrop(backdropResolved, root.width, root.height)
-                    drawThemeGlow(accent, glowTop, root.width, SPORTS_GLOW_HEIGHT.toPx())
+                    if (!com.nuvio.tv.livetv.ui.ModernLook.on) drawThemeGlow(accent, glowTop, root.width, SPORTS_GLOW_HEIGHT.toPx())
                 }
                 drawRoundRect(
                     color = Color.Black,
