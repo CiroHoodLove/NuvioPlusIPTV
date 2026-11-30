@@ -30,7 +30,7 @@ internal object MuiFlags {
         "ON", "OR", "SO", "TO", "MY", "ME", "AS", "AT", "IS", "BY", "GO", "IF", "OF", "UP", "US2", "EU", "LQ", "SQ"
     )
     // Capital-letter codes that are not ISO codes but mean a country.
-    private val codeAliases = mapOf("UK" to "gb", "EL" to "gr", "GB" to "gb", "UAE" to "ae", "USA" to "us", "KSA" to "sa")
+    private val codeAliases = mapOf("UK" to "gb", "EL" to "gr", "GB" to "gb", "UAE" to "ae", "USA" to "us", "KSA" to "sa", "EPL" to "gb")
 
     private val iso2: Set<String> by lazy { Locale.getISOCountries().toHashSet() }
     private val iso3: Map<String, String> by lazy {
@@ -128,6 +128,15 @@ internal object MuiFlags {
         add("xk", "kosovo")
         add("cn", "china", "chinese", "chine")
         add("jp", "japan", "japanese", "japon")
+        // Leagues that name their country by being played there.
+        add("es", "la liga", "laliga")
+        add("it", "serie a", "serie b", "calcio")
+        add("de", "bundesliga")
+        add("fr", "ligue", "ligue 1", "ligue 2")
+        add("gb", "premier league", "efl")
+        add("nl", "eredivisie")
+        add("pt", "primeira liga", "liga portugal")
+        add("tr", "super lig")
         // Words that are a language or a common word more than a country are left out on purpose:
         // "english", "spanish", "arabic", "arab", "latino", "africa", "asia", "europe".
         for (w in listOf("english", "spanish", "arabic", "arab", "persian", "latino", "africa", "asia", "europe")) m.remove(w)
@@ -147,7 +156,8 @@ internal object MuiFlags {
     }
 
     private fun nameIn(text: String): String? {
-        val words = fold(text).lowercase().split(wordSplit).filter { it.isNotEmpty() }
+        // "RUSSIA2" and "Ligue1" mean Russia and Ligue: numbers stuck to a word are dropped.
+        val words = fold(text).lowercase().split(wordSplit).map { w -> if (w.any { it.isLetter() }) w.trimEnd { it.isDigit() } else w }.filter { it.isNotEmpty() }
         if (words.isEmpty()) return null
         for (n in 3 downTo 1) {
             for (i in 0..(words.size - n)) {

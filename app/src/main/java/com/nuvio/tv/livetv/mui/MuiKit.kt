@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,13 +52,16 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,20 +85,38 @@ import kotlinx.coroutines.withContext
  */
 
 internal object Mui {
-    val Bg = Color(0xFF000000)
-    val Panel = Color(0xFF0E0F13)
-    val Card = Color(0xFF16181D)
-    val Raised = Color(0xFF22252C)
-    val Line = Color(0xFF2A2D35)
+    // Values sampled from the design (v3): canvas 0D0D0D, cards 242424, selected row 2D2D2D.
+    val Bg = Color(0xFF0D0D0D)
+    val Panel = Color(0xFF242424)
+    val Card = Color(0xFF242424)
+    val Raised = Color(0xFF2D2D2D)
+    val Line = Color(0xFF2E2E2E)
+    val Track = Color(0xFF444444)
     val Text = Color(0xFFFFFFFF)
-    val Dim = Color(0xFF9AA0AB)
+    val Dim = Color(0xFF808080)
     val Live = Color(0xFFFF5A5F)
+    val LiveBg = Color(0xFF3F2427)
+    val Star = Color(0xFFF5B041)
     val Scrim = Color(0xCC000000)
 
-    val accent: Color @Composable get() = NuvioTheme.colors.Secondary
+    val accent: Color @Composable get() = Color.White
 
     /** OK held this long is a long press (also for remotes that send no key repeats). */
     const val LONG_PRESS_MS = 500L
+}
+
+/**
+ * Lays everything inside out as if the screen were [designWidthDp] wide (the width the design was
+ * drawn at), so sizes, text and spacing keep the design's proportions on a small TV.
+ */
+@Composable
+internal fun MuiScale(designWidthDp: Float = 1200f, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wDp = constraints.maxWidth / d.density
+        val k = (wDp / designWidthDp).coerceIn(0.55f, 1.4f)
+        CompositionLocalProvider(LocalDensity provides Density(d.density * k, d.fontScale)) { content() }
+    }
 }
 
 @Composable
@@ -137,10 +160,13 @@ internal fun MuiFocusBox(
     onFocusChange: (Boolean) -> Unit = {},
     onLong: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    fill: Color? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val accent = Mui.accent
+    // The focus fill fades in and out in the draw phase only (cheap); with Motion "Off" it just switches.
+    val fillAlpha by animateFloatAsState(if (focused) 1f else 0f, if (ModernPrefs.animationsOn) tween(120) else snap(), label = "muiFill")
+    val ringColor = Color.White
     val grow = ModernPrefs.scaleOn && scale != 1f
     val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(130), label = "muiFocus")
     val scope = rememberCoroutineScope()
@@ -159,10 +185,13 @@ internal fun MuiFocusBox(
                 }
             }
             .drawBehind {
+                if (fill != null && fillAlpha > 0f) {
+                    drawOutline(shape.createOutline(size, layoutDirection, this), fill, alpha = fillAlpha)
+                }
                 if (focused && ring) {
                     val w = 2.5.dp.toPx()
                     val outline = shape.createOutline(size, layoutDirection, this)
-                    drawOutline(outline, accent, style = Stroke(w))
+                    drawOutline(outline, ringColor, style = Stroke(w))
                 }
             }
             .onKeyEvent { e ->
@@ -203,7 +232,7 @@ internal fun MuiFocusBox(
     ) { content(focused) }
 }
 
-/** A rounded text button / tab. */
+/** A rounded button / tab: white when selected (like the design), a dark pill otherwise, with an optional icon. */
 @Composable
 internal fun MuiPill(
     text: String,
@@ -211,42 +240,58 @@ internal fun MuiPill(
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     icon: String? = null,
+    vector: ImageVector? = null,
     onFocusChange: (Boolean) -> Unit = {},
     onLong: (() -> Unit)? = null,
     onClick: () -> Unit,
+    height: Dp = 50.dp,
+    off: Color = Mui.Card,
 ) {
-    val accent = Mui.accent
     MuiFocusBox(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        scale = 1.05f,
+        scale = 1.04f,
         requester = requester,
         onFocusChange = onFocusChange,
         onLong = onLong,
         onClick = onClick,
     ) { focused ->
-        val bg = when {
-            selected -> accent
-            focused -> Mui.Raised
-            else -> Mui.Card
-        }
+        val bg = if (selected) Color.White else off
+        val fg = if (selected) Color.Black else Mui.Text
         Row(
-            Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 18.dp, vertical = 9.dp),
+            Modifier.height(height).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (icon != null) {
+            if (vector != null) {
+                Icon(vector, null, tint = fg, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.size(10.dp))
+            } else if (icon != null) {
                 MuiText(icon, size = 15)
-                Spacer(Modifier.size(7.dp))
+                Spacer(Modifier.size(10.dp))
             }
-            MuiText(text, size = 15, weight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) Color.White else Mui.Text)
+            MuiText(text, size = 17, weight = FontWeight.SemiBold, color = fg)
+        }
+    }
+}
+
+/** A round icon-only button (the design's back / replay buttons). */
+@Composable
+internal fun MuiRoundButton(
+    vector: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 50.dp,
+    onClick: () -> Unit,
+) {
+    MuiFocusBox(modifier = modifier, shape = CircleShape, scale = 1f, onClick = onClick) { _ ->
+        Box(Modifier.size(size).clip(CircleShape).background(Mui.Card), contentAlignment = Alignment.Center) {
+            Icon(vector, null, tint = Mui.Text, modifier = Modifier.size(size * 0.42f))
         }
     }
 }
 
 /** A channel logo on a white rounded tile (any logo reads on black); a blank tile when there is none. */
 @Composable
-internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1.5f) {
+internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1.62f) {
     val ok = !url.isNullOrBlank() && !com.nuvio.tv.livetv.ui.DeadLogos.isDead(url)
     Box(
         modifier.size(width = height * wide, height = height).clip(RoundedCornerShape(9.dp))
@@ -266,18 +311,33 @@ internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wi
 }
 
 @Composable
-internal fun MuiLiveTag(modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(5.dp)).background(Mui.Live).padding(horizontal = 6.dp, vertical = 2.dp)) {
-        MuiText("LIVE", size = 10, weight = FontWeight.Black)
+internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", dot: Boolean = false, solid: Boolean = false) {
+    Row(
+        modifier.clip(RoundedCornerShape(6.dp)).background(if (solid) Color(0xCC000000) else Mui.LiveBg).padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (dot) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Mui.Live))
+            Spacer(Modifier.size(6.dp))
+        }
+        MuiText(text, size = 14, weight = FontWeight.Bold, color = Mui.Live)
+    }
+}
+
+/** The small grey NEXT chip. */
+@Composable
+internal fun MuiNextTag(modifier: Modifier = Modifier) {
+    Box(modifier.clip(RoundedCornerShape(6.dp)).background(Mui.Raised).padding(horizontal = 9.dp, vertical = 3.dp)) {
+        MuiText("NEXT", size = 13, weight = FontWeight.Bold, color = Mui.Dim)
     }
 }
 
 /** A thin progress bar. */
 @Composable
-internal fun MuiProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, color: Color = Mui.accent) {
+internal fun MuiProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, color: Color = Color.White) {
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
-        drawRoundRect(Mui.Line, size = size, cornerRadius = r)
+        drawRoundRect(Mui.Track, size = size, cornerRadius = r)
         val w = size.width * fraction.coerceIn(0f, 1f)
         if (w > 0f) drawRoundRect(color, size = Size(w, size.height), cornerRadius = r)
     }

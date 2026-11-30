@@ -12,7 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Tv
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,9 +53,9 @@ import com.nuvio.tv.livetv.ui.formatClock
 import kotlinx.coroutines.delay
 
 private const val HALF_HOUR = 30 * 60_000L
-private val PPM = 5.dp          // width of one minute
-private val NAME_W = 230.dp
-private val ROW_H = 66.dp
+private val PPM = 5.5.dp        // width of one minute (design: 165 px per half hour)
+private val NAME_W = 313.dp
+private val ROW_H = 64.dp
 
 /**
  * The Guide tab: a detail card for the show you are on, a time ruler, and one row per channel with
@@ -60,10 +70,11 @@ internal fun MuiGuide(
     now: Long,
     use24h: Boolean,
     playingKey: String?,
+    groupTitle: String,
     onWatch: (LiveChannel) -> Unit,
     onChannelMenu: (LiveChannel) -> Unit,
 ) {
-    val windowStart = remember(now / HALF_HOUR) { (now - 60 * 60_000L) / HALF_HOUR * HALF_HOUR }
+    val windowStart = remember(now / HALF_HOUR) { (now - 45 * 60_000L) / HALF_HOUR * HALF_HOUR }
     val windowEnd = windowStart + 12 * 60 * 60_000L
     val totalW = PPM * ((windowEnd - windowStart) / 60_000L).toInt()
     val hScroll = rememberScrollState()
@@ -77,7 +88,7 @@ internal fun MuiGuide(
     val startKey = playingKey?.takeIf { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
 
     LaunchedEffect(Unit) {
-        hScroll.scrollTo(with(density) { (((now - windowStart) / 60_000f) * PPM.toPx() - 60.dp.toPx()).toInt().coerceAtLeast(0) })
+        hScroll.scrollTo(with(density) { (((now - windowStart) / 60_000f - 50f) * PPM.toPx()).toInt().coerceAtLeast(0) })
         val idx = channels.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
         listState.scrollToItem((idx - 2).coerceAtLeast(0))
         delay(120)
@@ -95,83 +106,64 @@ internal fun MuiGuide(
         }
     }
 
+    val dateLabel = remember(now / 3_600_000L, groupTitle) {
+        (groupTitle + " · " + SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))).uppercase()
+    }
     Column(Modifier.fillMaxSize()) {
-        // ---- detail card
-        val sel = selected
-        Row(
-            Modifier.fillMaxWidth().height(138.dp).clip(RoundedCornerShape(20.dp)).background(Mui.Card).padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (sel != null) {
-                MuiLogo(sel.first.logo, 64.dp)
-                Spacer(Modifier.width(18.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MuiText(sel.first.name, size = 14, color = Mui.Dim, modifier = Modifier.weight(1f, fill = false))
-                        val p = sel.second
-                        if (p != null && p.isLive(now)) { Spacer(Modifier.width(10.dp)); MuiLiveTag() }
-                    }
-                    val p = sel.second
-                    MuiText(p?.title ?: "No guide for this channel", size = 22, weight = FontWeight.Bold)
-                    if (p != null) {
-                        MuiText(
-                            "${formatClock(p.startMs, use24h)} – ${formatClock(p.stopMs, use24h)} · ${((p.stopMs - p.startMs) / 60_000L)} min" +
-                                (p.category?.let { " · $it" } ?: ""),
-                            size = 13, color = Mui.Dim,
-                        )
-                        if (!p.description.isNullOrBlank()) MuiText(p.description, size = 13, color = Mui.Dim, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-                MuiText("OK for options", size = 12, color = Mui.Dim)
-            } else {
-                MuiText("Move over a show to see it here", size = 16, color = Mui.Dim)
+        // ---- ruler (the red chip is now)
+        val nowX = PPM * (((now - windowStart) / 60_000f)).toInt()
+        Row(Modifier.fillMaxWidth().height(61.dp)) {
+            Box(Modifier.width(NAME_W).fillMaxHeight(), contentAlignment = Alignment.BottomStart) {
+                MuiText(dateLabel, size = 15, color = Mui.Dim, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 22.dp))
             }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // ---- ruler
-        Row(Modifier.fillMaxWidth().height(28.dp)) {
-            Spacer(Modifier.width(NAME_W))
             Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
                 Box(Modifier.width(totalW).fillMaxHeight()) {
                     var t = windowStart
                     while (t < windowEnd) {
-                        MuiText(
-                            formatClock(t, use24h), size = 13, color = Mui.Dim,
-                            modifier = Modifier.offset(x = PPM * ((t - windowStart) / 60_000L).toInt() + 6.dp).padding(top = 4.dp),
-                        )
+                        val x = PPM * ((t - windowStart) / 60_000L).toInt()
+                        if (kotlin.math.abs((x - nowX).value) > 40f) {
+                            MuiText(
+                                formatClock(t, use24h), size = 15, color = Mui.Dim, weight = FontWeight.SemiBold,
+                                modifier = Modifier.align(Alignment.BottomStart).offset(x = x - 22.dp).padding(bottom = 14.dp),
+                            )
+                        }
                         t += HALF_HOUR
                     }
+                    Box(
+                        Modifier.offset(x = nowX - 28.dp).clip(RoundedCornerShape(8.dp))
+                            .background(Mui.Live).padding(horizontal = 10.dp, vertical = 2.dp)
+                    ) { MuiText(formatClock(now, use24h), size = 15, weight = FontWeight.Bold, color = Color.White) }
                 }
             }
         }
 
         // ---- rows
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
             items(channels, key = { it.key }) { ch ->
                 val list = programs[ch.key].orEmpty()
                 Row(Modifier.fillMaxWidth().height(ROW_H)) {
                     Row(
-                        Modifier.width(NAME_W).fillMaxHeight().padding(end = 8.dp),
+                        Modifier.width(NAME_W).fillMaxHeight().padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MuiText("${ch.number}", size = 12, color = Mui.Dim, modifier = Modifier.width(34.dp))
-                        MuiLogo(ch.logo, 34.dp)
-                        Spacer(Modifier.width(10.dp))
-                        MuiText(ch.name, size = 14, weight = if (ch.key == playingKey) FontWeight.Bold else FontWeight.Medium,
-                            color = if (ch.key == playingKey) Mui.accent else Mui.Text)
+                        MuiLogo(ch.logo, 42.dp)
+                        Spacer(Modifier.width(13.dp))
+                        Column(Modifier.weight(1f)) {
+                            MuiText(ch.name, size = 17, weight = FontWeight.Bold)
+                            MuiText("${ch.number}", size = 15, color = Mui.Dim)
+                        }
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
                         Box(
                             Modifier.width(totalW).fillMaxHeight().drawBehind {
                                 val x = ((now - windowStart) / 60_000f) * PPM.toPx()
-                                drawRect(Mui.Live, Offset(x, 0f), Size(2.dp.toPx(), size.height))
+                                drawRect(Mui.Live, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
                             }
                         ) {
                             val inWindow = list.filter { it.stopMs > windowStart && it.startMs < windowEnd }
                             if (inWindow.isEmpty()) {
                                 GuideCell(
-                                    x = 0.dp, w = totalW, title = "No information", time = null, live = false,
+                                    x = 0.dp, w = totalW, title = "No information", live = false, past = false,
                                     requester = if (ch.key == startKey) startReq else null,
                                     onFocus = { selected = ch to null },
                                     onOk = { onWatch(ch) }, onLong = { onChannelMenu(ch) },
@@ -186,7 +178,7 @@ internal fun MuiGuide(
                                 val w = (PPM * ((e - s) / 60_000L).toInt() - 4.dp).coerceAtLeast(28.dp)
                                 val live = p.isLive(now)
                                 GuideCell(
-                                    x = x, w = w, title = p.title, time = formatClock(p.startMs, use24h), live = live,
+                                    x = x, w = w, title = p.title, live = live, past = p.stopMs <= now,
                                     requester = if (isSel) selReq else if (ch.key == startKey && live) startReq else null,
                                     onFocus = { selected = ch to p },
                                     onOk = { if (live) onWatch(ch) else menu = ch to p },
@@ -196,6 +188,50 @@ internal fun MuiGuide(
                         }
                     }
                 }
+            }
+        }
+
+        // ---- detail card for the show you are on
+        Spacer(Modifier.height(16.dp))
+        val sel = selected
+        Row(
+            Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(26.dp)).background(Mui.Card).padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (sel != null) {
+                val p = sel.second
+                Box(Modifier.size(width = 173.dp, height = 97.dp).clip(RoundedCornerShape(10.dp)).background(Mui.Raised), contentAlignment = Alignment.Center) {
+                    if (!p?.icon.isNullOrBlank()) AsyncImage(model = p?.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    else MuiLogo(sel.first.logo, 44.dp)
+                }
+                Spacer(Modifier.width(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (p != null && p.isLive(now)) {
+                            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Mui.LiveBg).padding(horizontal = 9.dp, vertical = 2.dp)) {
+                                MuiText("NOW", size = 14, weight = FontWeight.Bold, color = Mui.Live)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        MuiText(
+                            if (p != null) "${formatClock(p.startMs, use24h)} – ${formatClock(p.stopMs, use24h)} · " + listOfNotNull(p.category, sel.first.name).joinToString(" · ")
+                            else sel.first.name,
+                            size = 16, color = Mui.Dim,
+                        )
+                    }
+                    MuiText(p?.title ?: "No guide for this channel", size = 25, weight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    if (!p?.description.isNullOrBlank()) MuiText(p?.description ?: "", size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                MuiPill("Watch", selected = true, vector = Icons.Filled.Tv, onClick = {
+                    if (p == null || p.isLive(now)) onWatch(sel.first) else menu = sel.first to p
+                })
+                if (p != null && p.stopMs > now) {
+                    Spacer(Modifier.width(10.dp))
+                    MuiPill("Record", selected = false, vector = Icons.Filled.RadioButtonUnchecked, off = Color.Transparent, onClick = { LiveTvNotice.show(vm.scheduler.add(sel.first, p)) })
+                }
+            } else {
+                MuiText("Move over a show to see it here", size = 17, color = Mui.Dim, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -229,30 +265,30 @@ private fun GuideCell(
     x: androidx.compose.ui.unit.Dp,
     w: androidx.compose.ui.unit.Dp,
     title: String,
-    time: String?,
     live: Boolean,
+    past: Boolean,
     requester: FocusRequester?,
     onFocus: () -> Unit,
     onOk: () -> Unit,
     onLong: () -> Unit,
 ) {
     MuiFocusBox(
-        Modifier.offset(x = x).width(w).fillMaxHeight().padding(vertical = 3.dp, horizontal = 2.dp),
-        shape = RoundedCornerShape(12.dp),
+        Modifier.offset(x = x).width(w).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp),
+        shape = RoundedCornerShape(14.dp),
         scale = 1f,
         requester = requester,
         onFocusChange = { if (it) onFocus() },
         onClick = onOk,
         onLong = onLong,
     ) { focused ->
-        Column(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-                .background(if (focused) Mui.Raised else if (live) Mui.Card else Mui.Panel)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        Box(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                .background(if (focused) Mui.Raised else Mui.Card)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            MuiText(title, size = 14, weight = if (live) FontWeight.SemiBold else FontWeight.Normal)
-            if (time != null) MuiText(time, size = 11, color = Mui.Dim)
+            MuiText(title, size = 17, weight = FontWeight.SemiBold,
+                color = if (past && !focused) Mui.Dim else Mui.Text)
         }
     }
 }

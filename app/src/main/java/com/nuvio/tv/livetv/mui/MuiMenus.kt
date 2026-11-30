@@ -16,6 +16,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.nuvio.tv.livetv.modern.ModernPrefs
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -63,6 +88,7 @@ internal class MuiItem(
     val selected: Boolean = false,
     /** A heading inside the list: plain text, never focused. */
     val header: Boolean = false,
+    val icon: ImageVector? = null,
     val onClick: () -> Unit = {},
 )
 
@@ -79,6 +105,8 @@ internal fun MuiMenu(
     wide: Boolean = false,
     focusIndex: Int = 0,
     header: (@Composable () -> Unit)? = null,
+    headerLogo: String? = null,
+    top: (@Composable () -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
     val first = remember { FocusRequester() }
@@ -90,52 +118,73 @@ internal fun MuiMenu(
         delay(40)
         runCatching { first.requestFocus() }
     }
+    val slide = remember { androidx.compose.animation.core.Animatable(if (ModernPrefs.animationsOn) 1f else 0f) }
+    LaunchedEffect(Unit) { if (slide.value > 0f) slide.animateTo(0f, androidx.compose.animation.core.tween(170)) }
+    MuiScale {
     Box(Modifier.fillMaxSize().background(Mui.Scrim)) {
         Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(if (wide) 560.dp else 420.dp)
-                .background(Mui.Panel).padding(horizontal = 26.dp, vertical = 28.dp)
+            Modifier.align(Alignment.CenterEnd).graphicsLayer { translationX = slide.value * size.width }.fillMaxHeight().width(if (wide) 610.dp else 420.dp)
+                .background(Mui.Panel).padding(horizontal = 22.dp, vertical = 30.dp)
                 .focusProperties { exit = { FocusRequester.Cancel } }
                 .focusGroup()
         ) {
-            MuiText(title, size = 22, weight = FontWeight.Bold)
-            if (subtitle != null) MuiText(subtitle, size = 14, color = Mui.Dim, modifier = Modifier.padding(top = 4.dp))
-            Spacer(Modifier.height(14.dp))
+            if (top != null) { top(); Spacer(Modifier.height(14.dp)) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
+                if (headerLogo != null) {
+                    MuiLogo(headerLogo, 48.dp)
+                    Spacer(Modifier.width(18.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    MuiText(title, size = 22, weight = FontWeight.SemiBold)
+                    if (subtitle != null) MuiText(subtitle, size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
+                }
+                MuiFocusBox(Modifier.size(46.dp), shape = CircleShape, scale = 1f, onClick = onClose) { focused ->
+                    Box(
+                        Modifier.fillMaxSize().clip(CircleShape).background(Mui.Raised),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Close, null, tint = Mui.Text, modifier = Modifier.size(20.dp)) }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
             header?.invoke()
-            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 itemsIndexed(items) { i, it ->
                     if (it.header) {
-                        MuiText(it.label, size = 13, color = Mui.Dim, weight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 10.dp, start = 4.dp))
+                        MuiText(it.label, size = 15, color = Mui.Dim, weight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp))
                         return@itemsIndexed
                     }
                     MuiFocusBox(
                         Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        scale = 1f,
+                        shape = RoundedCornerShape(14.dp), ring = false,
+                        scale = 1f, fill = Mui.Raised,
                         requester = if (i == startAt) first else null,
                         onClick = it.onClick,
                     ) { focused ->
                         Row(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(if (focused) Mui.Raised else Mui.Card)
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                .padding(horizontal = 18.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (it.logo != null) {
-                                MuiLogo(it.logo, 34.dp)
-                                Spacer(Modifier.width(12.dp))
+                                MuiLogo(it.logo, 38.dp)
+                                Spacer(Modifier.width(14.dp))
+                            } else if (it.icon != null) {
+                                Icon(it.icon, null, tint = if (it.danger) Mui.Live else Mui.Text, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(20.dp))
                             }
                             Column(Modifier.weight(1f)) {
-                                MuiText(it.label, size = 16, weight = FontWeight.Medium,
+                                MuiText(it.label, size = 19, weight = FontWeight.SemiBold,
                                     color = if (it.danger) Mui.Live else Mui.Text)
-                                if (it.hint != null) MuiText(it.hint, size = 12, color = Mui.Dim)
+                                if (it.hint != null) MuiText(it.hint, size = 14, color = Mui.Dim)
                             }
-                            if (it.selected) MuiText("✓", size = 16, color = Mui.accent, weight = FontWeight.Bold)
+                            if (it.selected) Icon(Icons.Filled.Check, null, tint = Mui.Text, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
@@ -157,9 +206,10 @@ internal fun MuiTextPrompt(
         delay(60)
         runCatching { field.requestFocus() }
     }
+    MuiScale {
     Box(Modifier.fillMaxSize().background(Mui.Scrim), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.width(560.dp).clip(RoundedCornerShape(22.dp)).background(Mui.Panel).padding(28.dp)
+            Modifier.width(520.dp).clip(RoundedCornerShape(22.dp)).background(Mui.Panel).padding(28.dp)
                 .focusProperties { exit = { FocusRequester.Cancel } }
                 .focusGroup()
         ) {
@@ -189,6 +239,7 @@ internal fun MuiTextPrompt(
             }
         }
     }
+    }
 }
 
 // ------------------------------------------------------------------ channel options
@@ -205,24 +256,59 @@ internal fun MuiChannelOptions(
     channel: LiveChannel,
     isFavorite: Boolean,
     onClose: () -> Unit,
+    channels: List<LiveChannel> = emptyList(),
+    groupId: String = "",
+    onWatchFull: () -> Unit = {},
 ) {
     var sheet by remember { mutableStateOf(ChannelSheet.MENU) }
     when (sheet) {
-        ChannelSheet.MENU -> MuiMenu(
-            title = channel.name,
-            subtitle = "Channel options",
-            onClose = onClose,
-            items = buildList {
-                add(MuiItem(if (isFavorite) "Remove from favorites" else "Add to favorites") { vm.toggleFavorite(channel); onClose() })
-                add(MuiItem("Record this show") { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
-                add(MuiItem("Rename channel") { sheet = ChannelSheet.RENAME })
-                add(MuiItem("Change channel number") { sheet = ChannelSheet.NUMBER })
-                add(MuiItem("Change logo") { sheet = ChannelSheet.LOGO })
-                add(MuiItem("Assign EPG", hint = "Pick the guide for this channel") { sheet = ChannelSheet.EPG })
-                add(MuiItem("Reset EPG", hint = "Back to the automatic match") { vm.resetChannelEpg(channel); vm.commitEpgChanges(); onClose() })
-                add(MuiItem("Hide channel", danger = true) { vm.hideChannel(channel); onClose() })
-            },
-        )
+        ChannelSheet.MENU -> {
+            val nowMs = vm.now.value
+            val upcoming = vm.programs.value[channel.key]?.firstOrNull { it.startMs > nowMs }
+            val reminded = upcoming != null && vm.userState.value.reminders.any { it.channelKey == channel.key && it.startMs == upcoming.startMs }
+            val index = channels.indexOfFirst { it.key == channel.key }
+            val canMove = index >= 0 && channels.size > 1 && vm.canReorder(groupId)
+            fun move(delta: Int) {
+                val keys = channels.map { it.key }.toMutableList()
+                val to = index + delta
+                if (to !in keys.indices) return
+                java.util.Collections.swap(keys, index, to)
+                vm.saveOrder(groupId, keys)
+                onClose()
+            }
+            MuiMenu(
+                title = channel.name,
+                subtitle = "Channel ${channel.number}",
+                headerLogo = channel.logo,
+                onClose = onClose,
+                items = buildList {
+                    add(MuiItem(if (isFavorite) "Remove from favorites" else "Add to favorites", icon = Icons.Filled.Star) { vm.toggleFavorite(channel); onClose() })
+                    if (upcoming != null) {
+                        add(MuiItem(if (reminded) "Cancel reminder" else "Remind me", hint = upcoming.title,
+                            icon = if (reminded) Icons.Filled.NotificationsActive else Icons.Filled.Notifications) {
+                            vm.toggleReminder(channel, upcoming); onClose()
+                        })
+                    }
+                    add(MuiItem("Add to Multiview", icon = Icons.Filled.GridView) {
+                        com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); onClose()
+                    })
+                    add(MuiItem("Record", icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
+                    if (vm.canWatchFromStart(channel)) {
+                        add(MuiItem(vm.restartLabel(channel), icon = Icons.Filled.Replay) {
+                            if (vm.watchFromStart(channel)) { onClose(); onWatchFull() } else LiveTvNotice.show("This channel can't replay that")
+                        })
+                    }
+                    add(MuiItem("Hide channel", icon = Icons.Filled.VisibilityOff) { vm.hideChannel(channel); onClose() })
+                    if (canMove && index > 0) add(MuiItem("Move channel up", icon = Icons.Filled.ArrowUpward) { move(-1) })
+                    if (canMove && index < channels.size - 1) add(MuiItem("Move channel down", icon = Icons.Filled.ArrowDownward) { move(1) })
+                    add(MuiItem("Rename", icon = Icons.Filled.Edit) { sheet = ChannelSheet.RENAME })
+                    add(MuiItem("Assign EPG", hint = "Pick the guide for this channel", icon = Icons.Filled.DateRange) { sheet = ChannelSheet.EPG })
+                    add(MuiItem("Change logo", icon = Icons.Filled.Image) { sheet = ChannelSheet.LOGO })
+                    add(MuiItem("Change channel number", icon = Icons.Filled.Tag) { sheet = ChannelSheet.NUMBER })
+                    add(MuiItem("Reset EPG", hint = "Back to the automatic match", icon = Icons.Filled.Refresh) { vm.resetChannelEpg(channel); vm.commitEpgChanges(); onClose() })
+                },
+            )
+        }
         ChannelSheet.RENAME -> MuiTextPrompt(
             title = "Rename channel",
             initial = channel.name,
@@ -331,14 +417,14 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
         onClose = onClose,
         items = buildList {
             if (!group.special) {
-                add(MuiItem(if (fav) "Remove from favorite categories" else "Add to favorite categories") { vm.setGroupFavorite(group.id, !fav); onClose() })
-                add(MuiItem("Rename category") { sheet = GroupSheet.RENAME })
+                add(MuiItem(if (fav) "Remove from favorite categories" else "Add to favorite categories", icon = Icons.Filled.Star) { vm.setGroupFavorite(group.id, !fav); onClose() })
+                add(MuiItem("Rename category", icon = Icons.Filled.Edit) { sheet = GroupSheet.RENAME })
                 if (vm.parentalEnabled()) {
                     val locked = vm.isGroupLockSet(group.id)
-                    add(MuiItem(if (locked) "Unlock category" else "Lock category") { vm.setGroupLocked(group.id, !locked); onClose() })
+                    add(MuiItem(if (locked) "Unlock category" else "Lock category", icon = if (locked) Icons.Filled.LockOpen else Icons.Filled.Lock) { vm.setGroupLocked(group.id, !locked); onClose() })
                 }
             }
-            add(MuiItem("Hide category", danger = true) { vm.hideGroup(group.id); onClose() })
+            add(MuiItem("Hide category", danger = true, icon = Icons.Filled.VisibilityOff) { vm.hideGroup(group.id); onClose() })
         },
     )
 }

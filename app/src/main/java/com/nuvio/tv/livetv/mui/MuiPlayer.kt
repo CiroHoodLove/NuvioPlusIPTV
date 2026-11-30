@@ -12,6 +12,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.fillMaxHeight
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -50,7 +69,7 @@ import kotlinx.coroutines.delay
 
 private enum class MuiPanel { NONE, CHANNELS, AUDIO }
 
-private class BarAction(val label: String, val run: () -> Unit)
+private class BarAction(val label: String, val icon: ImageVector, val tint: Color?, val showLabel: Boolean, val run: () -> Unit)
 
 /**
  * Full screen. One screen, one set of rules:
@@ -97,19 +116,28 @@ internal fun MuiPlayer(
         }
     }
 
-    val actions = remember(channel?.key, isFavorite) {
+    val audioLabel = remember(channel?.key, pb.isPlaying) {
+        runCatching { vm.playback.audioTracks().firstOrNull { it.selected }?.label }.getOrNull()
+    }
+    val actions = remember(channel?.key, isFavorite, audioLabel) {
         listOf(
-            BarAction("‹ Back") { onExit() },
-            BarAction("Channels") { panel = MuiPanel.CHANNELS },
-            BarAction(if (isFavorite) "★ Favorite" else "☆ Favorite") { channel?.let { vm.toggleFavorite(it) } },
-            BarAction("Languages") {
+            BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit() },
+            BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS },
+            BarAction("Favorite", if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (isFavorite) Mui.Star else null, true) {
+                channel?.let { vm.toggleFavorite(it) }
+            },
+            BarAction(audioLabel ?: "Languages", Icons.Filled.Headphones, null, true) {
                 if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show("This channel has no other languages")
             },
-            BarAction("Guide") { onGuide() },
-            BarAction("−10s") { vm.playback.seekBy(-10_000L) },
-            BarAction("Options") { channel?.let(onOptions) },
+            BarAction("Guide", Icons.Filled.Layers, null, true) { onGuide() },
+            BarAction("Back 10 seconds", Icons.Filled.Replay10, null, false) { vm.playback.seekBy(-10_000L) },
+            BarAction("Options", Icons.Filled.MoreHoriz, null, false) { channel?.let(onOptions) },
         )
     }
+    val clock = remember(now / 60_000L, use24h) {
+        SimpleDateFormat(if (use24h) "EEE d MMM · HH:mm" else "EEE d MMM · h:mm a", Locale.getDefault()).format(Date(now))
+    }
+    val quality = qualityLabel(pb.videoHeight)
 
     fun zap(delta: Int) {
         val list = vm.zapList()
@@ -119,7 +147,10 @@ internal fun MuiPlayer(
         vm.preview(next)
     }
 
-    BackHandler(enabled = panel == MuiPanel.NONE) { onExit() }
+    // Back: hides the info bar at once when it is showing; Back again (bar hidden) leaves full screen.
+    BackHandler(enabled = panel == MuiPanel.NONE) {
+        if (barVisible) { barVisible = false; option = -1 } else onExit()
+    }
 
     Box(
         Modifier.fillMaxSize()
@@ -147,7 +178,7 @@ internal fun MuiPlayer(
                     else -> if (!repeat) { // OK
                         when {
                             barVisible && option >= 0 -> actions[option].run()
-                            barVisible -> { barVisible = false; option = -1 }
+                            barVisible -> barTick++ // OK never hides the bar (that is Back)
                             System.currentTimeMillis() - enteredAt > 600L -> onExit()
                         }
                     }
@@ -167,20 +198,23 @@ internal fun MuiPlayer(
         }
 
         val body: @Composable () -> Unit = {
-            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1)
+            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1, quality, barStyle == "full")
+        }
+        if (barVisible) {
+            MuiText(clock, size = 17, weight = FontWeight.SemiBold, color = Color(0xFFBDBDC7),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 47.dp, end = 63.dp))
         }
         when (barStyle) {
             "panel" -> if (barVisible) Box(
-                Modifier.align(Alignment.BottomCenter).padding(horizontal = 56.dp, vertical = 40.dp)
-                    .clip(RoundedCornerShape(26.dp)).background(Color(0xF2111216)).padding(horizontal = 30.dp, vertical = 24.dp)
+                Modifier.align(Alignment.BottomCenter).padding(start = 39.dp, end = 40.dp, bottom = 35.dp)
+                    .clip(RoundedCornerShape(26.dp)).background(Color(0xF20D0D0D)).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 32.dp)
             ) { body() }
             "full" -> if (barVisible) Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xF5111216))
-                    .padding(horizontal = 56.dp, vertical = 26.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xF50D0D0D))
             ) { body() }
             else -> {
                 val gradient = Modifier.drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF2000000))))
                 }
                 if (ModernPrefs.animationsOn) {
                     AnimatedVisibility(
@@ -189,10 +223,10 @@ internal fun MuiPlayer(
                         enter = fadeIn(tween(220)),
                         exit = fadeOut(tween(320)),
                     ) {
-                        Box(Modifier.fillMaxWidth().then(gradient).padding(start = 56.dp, end = 56.dp, top = 90.dp, bottom = 36.dp)) { body() }
+                        Box(Modifier.fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 110.dp, bottom = 49.dp)) { body() }
                     }
                 } else if (barVisible) {
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(gradient).padding(start = 56.dp, end = 56.dp, top = 90.dp, bottom = 36.dp)) { body() }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 110.dp, bottom = 49.dp)) { body() }
                 }
             }
         }
@@ -249,46 +283,128 @@ private fun BarBody(
     pb: LivePlaybackState,
     actions: List<BarAction>,
     option: Int,
+    quality: String?,
+    wide: Boolean,
 ) {
     val list = channel?.let { programs[it.key] }
     val cur = list?.firstOrNull { now >= it.startMs && now < it.stopMs }
     val next = list?.firstOrNull { it.startMs >= now && it !== cur }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MuiLogo(channel?.logo, 58.dp)
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (channel != null) MuiText("${channel.number}", size = 18, color = Mui.Dim, modifier = Modifier.padding(end = 10.dp))
-                    MuiText(channel?.name ?: "", size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
-                    if (pb.catchupTitle == null) { Spacer(Modifier.width(10.dp)); MuiLiveTag() }
-                }
-                MuiText(pb.catchupTitle ?: cur?.title ?: "No guide for this channel", size = 18, color = Color(0xFFE6E8EC))
-                if (cur != null && pb.catchupTitle == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
-                        MuiText(formatClock(cur.startMs, use24h), size = 13, color = Mui.Dim)
-                        MuiProgress(cur.progress(now), Modifier.weight(1f).padding(horizontal = 10.dp))
-                        MuiText(formatClock(cur.stopMs, use24h), size = 13, color = Mui.Dim)
-                    }
+    val title = pb.catchupTitle ?: cur?.title ?: "No guide for this channel"
+    if (wide) {
+        // Full-width bar: channel + two guide lines on top, a line, then the buttons spread across.
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
+            Row(Modifier.padding(start = 63.dp, end = 63.dp, top = 40.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                MuiLogo(channel?.logo, 66.dp, wide = 1.58f)
+                Spacer(Modifier.width(27.dp))
+                ChannelName(channel, Modifier.width(270.dp))
+                Column(Modifier.weight(1f)) {
+                    StackedLine(cur?.let { formatClock(it.startMs, use24h) } ?: "", live = true, title = title, dim = false)
+                    if (next != null) StackedLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true)
                 }
             }
-            if (next != null) {
-                Spacer(Modifier.width(28.dp))
-                Column(Modifier.width(260.dp)) {
-                    MuiText("NEXT · ${formatClock(next.startMs, use24h)}", size = 12, color = Mui.Dim, weight = FontWeight.SemiBold)
-                    MuiText(next.title, size = 16)
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 63.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                actions.forEachIndexed { i, a ->
+                    if (i == 4 && quality != null) { QualityChip(quality); Spacer(Modifier.weight(1f)) }
+                    BarButton(a, i == option, flat = true)
+                    if (i < actions.lastIndex) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        Spacer(Modifier.size(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            actions.forEachIndexed { i, a ->
-                val on = i == option
-                Box(
-                    Modifier.clip(RoundedCornerShape(50)).background(if (on) Mui.accent else Color(0x33FFFFFF))
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
-                ) { MuiText(a.label, size = 15, weight = if (on) FontWeight.Bold else FontWeight.Medium) }
+        return
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MuiLogo(channel?.logo, 66.dp, wide = 1.58f)
+            Spacer(Modifier.width(27.dp))
+            ChannelName(channel, Modifier.width(270.dp))
+            Column(Modifier.weight(1f)) {
+                InlineLine(cur?.let { formatClock(it.startMs, use24h) } ?: "", live = true, title = title, dim = false, showTag = pb.catchupTitle == null)
+                if (next != null) InlineLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true, showTag = true)
             }
+        }
+        Spacer(Modifier.height(22.dp))
+        if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
+        Spacer(Modifier.height(20.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            actions.forEachIndexed { i, a ->
+                if (i == 5) Spacer(Modifier.weight(1f))
+                if (i == 4 && quality != null) QualityPill(quality)
+                BarButton(a, i == option, flat = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelName(channel: LiveChannel?, modifier: Modifier) {
+    Column(modifier) {
+        Icon(Icons.Filled.KeyboardArrowUp, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
+        MuiText(if (channel != null) "${channel.number} ${channel.name}" else "", size = 26, weight = FontWeight.SemiBold)
+        Icon(Icons.Filled.KeyboardArrowDown, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
+    }
+}
+
+@Composable
+private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean) {
+    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.width(78.dp))
+        Box(Modifier.width(64.dp)) { if (showTag) { if (live) MuiLiveTag() else MuiNextTag() } }
+        MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
+    }
+}
+
+@Composable
+private fun StackedLine(time: String, live: Boolean, title: String, dim: Boolean) {
+    Row(Modifier.height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            MuiText(time, size = 17, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
+            Spacer(Modifier.height(3.dp))
+            if (live) MuiLiveTag() else MuiNextTag()
+        }
+        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(54.dp).background(Mui.Line))
+        MuiText(title, size = 20, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
+    }
+}
+
+@Composable
+private fun QualityChip(q: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 7.dp, vertical = 1.dp)) {
+            MuiText("HD", size = 14, weight = FontWeight.Black, color = Color.Black)
+        }
+        Spacer(Modifier.width(10.dp))
+        MuiText(q, size = 17, weight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun QualityPill(q: String) {
+    Box(Modifier.height(50.dp).clip(RoundedCornerShape(50)).background(Mui.Raised).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+        QualityChip(q)
+    }
+}
+
+/** One bar button: the focused one turns white (like the design's selected pill). */
+@Composable
+private fun BarButton(a: BarAction, on: Boolean, flat: Boolean) {
+    val fg = if (on) Color.Black else Mui.Text
+    val tint = if (on) Color.Black else (a.tint ?: Mui.Text)
+    if (!a.showLabel) {
+        val bg = if (on) Color.White else if (flat) Color.Transparent else Mui.Raised
+        Box(Modifier.size(50.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Icon(a.icon, null, tint = tint, modifier = Modifier.size(24.dp))
+        }
+    } else {
+        val bg = if (on) Color.White else if (flat) Color.Transparent else Mui.Raised
+        Row(
+            Modifier.height(50.dp).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(a.icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            MuiText(a.label, size = 17, weight = FontWeight.SemiBold, color = fg)
         }
     }
 }
