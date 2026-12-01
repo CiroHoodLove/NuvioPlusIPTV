@@ -205,16 +205,18 @@ internal fun MuiPlayer(
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 47.dp, end = 63.dp))
         }
         when (barStyle) {
+            // Floating panel: the same 24 gap on the left, right and bottom, wider and a little shorter.
             "panel" -> if (barVisible) Box(
-                Modifier.align(Alignment.BottomCenter).padding(start = 39.dp, end = 40.dp, bottom = 35.dp)
-                    .clip(RoundedCornerShape(26.dp)).background(Color(0xF20D0D0D)).padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 32.dp)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+                    .clip(RoundedCornerShape(26.dp)).background(Mui.Bg.copy(alpha = 0.95f)).padding(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 24.dp)
             ) { body() }
             "full" -> if (barVisible) Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xF50D0D0D))
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Mui.Bg.copy(alpha = 0.96f))
             ) { body() }
             else -> {
+                // Pure black along the bottom edge, fading upwards into the picture.
                 val gradient = Modifier.drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF2000000))))
+                    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0xA6000000), 0.8f to Color(0xF2000000), 1f to Color.Black))
                 }
                 if (ModernPrefs.animationsOn) {
                     AnimatedVisibility(
@@ -223,10 +225,10 @@ internal fun MuiPlayer(
                         enter = fadeIn(tween(220)),
                         exit = fadeOut(tween(320)),
                     ) {
-                        Box(Modifier.fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 110.dp, bottom = 49.dp)) { body() }
+                        Box(Modifier.fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 130.dp, bottom = 40.dp)) { body() }
                     }
                 } else if (barVisible) {
-                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 110.dp, bottom = 49.dp)) { body() }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(gradient).padding(start = 63.dp, end = 63.dp, top = 130.dp, bottom = 40.dp)) { body() }
                 }
             }
         }
@@ -294,9 +296,9 @@ private fun BarBody(
         // Full-width bar: channel + two guide lines on top, a line, then the buttons spread across.
         Column(Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
-            Row(Modifier.padding(start = 63.dp, end = 63.dp, top = 40.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                MuiLogo(channel?.logo, 66.dp, wide = 1.58f)
-                Spacer(Modifier.width(27.dp))
+            Row(Modifier.padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                MuiLogo(channel?.logo, 56.dp, name = channel?.name)
+                Spacer(Modifier.width(22.dp))
                 ChannelName(channel, Modifier.width(270.dp))
                 Column(Modifier.weight(1f)) {
                     StackedLine(cur?.let { formatClock(it.startMs, use24h) } ?: "", live = true, title = title, dim = false)
@@ -304,7 +306,7 @@ private fun BarBody(
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 63.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 actions.forEachIndexed { i, a ->
                     if (i == 4 && quality != null) { QualityChip(quality); Spacer(Modifier.weight(1f)) }
                     BarButton(a, i == option, flat = true)
@@ -316,17 +318,17 @@ private fun BarBody(
     }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MuiLogo(channel?.logo, 66.dp, wide = 1.58f)
-            Spacer(Modifier.width(27.dp))
+            MuiLogo(channel?.logo, 60.dp, name = channel?.name)
+            Spacer(Modifier.width(24.dp))
             ChannelName(channel, Modifier.width(270.dp))
             Column(Modifier.weight(1f)) {
                 InlineLine(cur?.let { formatClock(it.startMs, use24h) } ?: "", live = true, title = title, dim = false, showTag = pb.catchupTitle == null)
                 if (next != null) InlineLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true, showTag = true)
             }
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(16.dp))
         if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             actions.forEachIndexed { i, a ->
                 if (i == 5) Spacer(Modifier.weight(1f))
@@ -357,14 +359,14 @@ private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean,
 
 @Composable
 private fun StackedLine(time: String, live: Boolean, title: String, dim: Boolean) {
-    Row(Modifier.height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             MuiText(time, size = 17, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
             Spacer(Modifier.height(3.dp))
             if (live) MuiLiveTag() else MuiNextTag()
         }
-        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(54.dp).background(Mui.Line))
-        MuiText(title, size = 20, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
+        Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(46.dp).background(Mui.Line))
+        MuiText(title, size = 18, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
     }
 }
 
@@ -389,17 +391,19 @@ private fun QualityPill(q: String) {
 /** One bar button: the focused one turns white (like the design's selected pill). */
 @Composable
 private fun BarButton(a: BarAction, on: Boolean, flat: Boolean) {
-    val fg = if (on) Color.Black else Mui.Text
-    val tint = if (on) Color.Black else (a.tint ?: Mui.Text)
+    // The picked button takes the Appearance accent.
+    val fg = if (on) Mui.onAccent else Mui.Text
+    val tint = if (on) Mui.onAccent else (a.tint ?: Mui.Text)
+    val h = if (flat) 44.dp else 50.dp
     if (!a.showLabel) {
-        val bg = if (on) Color.White else if (flat) Color.Transparent else Mui.Raised
-        Box(Modifier.size(50.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        val bg = if (on) Mui.accent else if (flat) Color.Transparent else Mui.Raised
+        Box(Modifier.size(h).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
             Icon(a.icon, null, tint = tint, modifier = Modifier.size(24.dp))
         }
     } else {
-        val bg = if (on) Color.White else if (flat) Color.Transparent else Mui.Raised
+        val bg = if (on) Mui.accent else if (flat) Color.Transparent else Mui.Raised
         Row(
-            Modifier.height(50.dp).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 20.dp),
+            Modifier.height(h).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(a.icon, null, tint = tint, modifier = Modifier.size(20.dp))

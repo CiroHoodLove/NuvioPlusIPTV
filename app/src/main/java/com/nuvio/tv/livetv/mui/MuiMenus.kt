@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
@@ -106,6 +108,8 @@ internal fun MuiMenu(
     focusIndex: Int = 0,
     header: (@Composable () -> Unit)? = null,
     headerLogo: String? = null,
+    /** Shows the logo tile (with initials) in the header even when the channel has no logo. */
+    logoName: String? = null,
     top: (@Composable () -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
@@ -130,8 +134,8 @@ internal fun MuiMenu(
         ) {
             if (top != null) { top(); Spacer(Modifier.height(14.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
-                if (headerLogo != null) {
-                    MuiLogo(headerLogo, 48.dp)
+                if (headerLogo != null || logoName != null) {
+                    MuiLogo(headerLogo, 48.dp, name = logoName ?: title)
                     Spacer(Modifier.width(18.dp))
                 }
                 Column(Modifier.weight(1f)) {
@@ -150,8 +154,19 @@ internal fun MuiMenu(
             LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 itemsIndexed(items) { i, it ->
                     if (it.header) {
-                        MuiText(it.label, size = 15, color = Mui.Dim, weight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 8.dp))
+                        // A section title: a highlighted chip (accent tint, vector icon, larger white text).
+                        Row(
+                            Modifier.padding(top = 16.dp, bottom = 6.dp).clip(RoundedCornerShape(50))
+                                .background(Mui.accent.copy(alpha = 0.18f))
+                                .padding(start = if (it.icon != null) 12.dp else 18.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (it.icon != null) {
+                                Icon(it.icon, null, tint = Mui.accent, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            MuiText(it.label, size = 19, color = Mui.Text, weight = FontWeight.Bold)
+                        }
                         return@itemsIndexed
                     }
                     MuiFocusBox(
@@ -167,10 +182,11 @@ internal fun MuiMenu(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (it.logo != null) {
-                                MuiLogo(it.logo, 38.dp)
+                                MuiLogo(it.logo, 38.dp, name = it.label)
                                 Spacer(Modifier.width(14.dp))
                             } else if (it.icon != null) {
-                                Icon(it.icon, null, tint = if (it.danger) Mui.Live else Mui.Text, modifier = Modifier.size(22.dp))
+                                // Icons follow the Appearance accent, the text stays white.
+                                Icon(it.icon, null, tint = if (it.danger) Mui.Live else Mui.accent, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(20.dp))
                             }
                             Column(Modifier.weight(1f)) {
@@ -178,7 +194,7 @@ internal fun MuiMenu(
                                     color = if (it.danger) Mui.Live else Mui.Text)
                                 if (it.hint != null) MuiText(it.hint, size = 14, color = Mui.Dim)
                             }
-                            if (it.selected) Icon(Icons.Filled.Check, null, tint = Mui.Text, modifier = Modifier.size(20.dp))
+                            if (it.selected) Icon(Icons.Filled.Check, null, tint = Mui.accent, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -186,6 +202,28 @@ internal fun MuiMenu(
         }
     }
     }
+}
+
+/** "Move left / right": the order of the sports in the top bar, of the leagues in My Sports. The drawer stays open while you move. */
+@Composable
+internal fun MuiReorderMenu(
+    title: String,
+    subtitle: String,
+    backLabel: String,
+    forwardLabel: String,
+    canBack: Boolean,
+    canForward: Boolean,
+    onMove: (Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    MuiMenu(
+        title = title, subtitle = subtitle, onClose = onClose,
+        items = listOf(
+            MuiItem(backLabel, hint = if (canBack) null else "Already first", icon = Icons.Filled.ChevronLeft) { if (canBack) onMove(-1) },
+            MuiItem(forwardLabel, hint = if (canForward) null else "Already last", icon = Icons.Filled.ChevronRight) { if (canForward) onMove(1) },
+            MuiItem("Done", icon = Icons.Filled.Check) { onClose() },
+        ),
+    )
 }
 
 /** A text box (rename, channel number, PIN, search). OK / the keyboard's Done confirms; Back cancels. */
@@ -273,13 +311,14 @@ internal fun MuiChannelOptions(
                 val to = index + delta
                 if (to !in keys.indices) return
                 java.util.Collections.swap(keys, index, to)
+                // The drawer stays open: keep pressing OK to move the channel further.
                 vm.saveOrder(groupId, keys)
-                onClose()
             }
             MuiMenu(
                 title = channel.name,
                 subtitle = "Channel ${channel.number}",
                 headerLogo = channel.logo,
+                logoName = channel.name,
                 onClose = onClose,
                 items = buildList {
                     add(MuiItem(if (isFavorite) "Remove from favorites" else "Add to favorites", icon = Icons.Filled.Star) { vm.toggleFavorite(channel); onClose() })
@@ -299,8 +338,9 @@ internal fun MuiChannelOptions(
                         })
                     }
                     add(MuiItem("Hide channel", icon = Icons.Filled.VisibilityOff) { vm.hideChannel(channel); onClose() })
-                    if (canMove && index > 0) add(MuiItem("Move channel up", icon = Icons.Filled.ArrowUpward) { move(-1) })
-                    if (canMove && index < channels.size - 1) add(MuiItem("Move channel down", icon = Icons.Filled.ArrowDownward) { move(1) })
+                    // Both stay in the list (so the cursor never jumps); at an end the move just does nothing.
+                    if (canMove) add(MuiItem("Move channel up", hint = if (index > 0) "Position ${index + 1} of ${channels.size}" else "Already first", icon = Icons.Filled.ArrowUpward) { move(-1) })
+                    if (canMove) add(MuiItem("Move channel down", hint = if (index < channels.size - 1) "Position ${index + 1} of ${channels.size}" else "Already last", icon = Icons.Filled.ArrowDownward) { move(1) })
                     add(MuiItem("Rename", icon = Icons.Filled.Edit) { sheet = ChannelSheet.RENAME })
                     add(MuiItem("Assign EPG", hint = "Pick the guide for this channel", icon = Icons.Filled.DateRange) { sheet = ChannelSheet.EPG })
                     add(MuiItem("Change logo", icon = Icons.Filled.Image) { sheet = ChannelSheet.LOGO })

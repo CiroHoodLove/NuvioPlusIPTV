@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Tv
 import coil3.compose.AsyncImage
@@ -96,8 +100,8 @@ internal fun MuiGuide(
     }
     LaunchedEffect(restore) {
         if (restore > 0) {
-            delay(80)
-            runCatching { selReq.requestFocus() }
+            delay(60)
+            if (runCatching { selReq.requestFocus() }.isFailure) runCatching { startReq.requestFocus() }
         }
     }
     LaunchedEffect(listState, channels) {
@@ -146,7 +150,7 @@ internal fun MuiGuide(
                         Modifier.width(NAME_W).fillMaxHeight().padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        MuiLogo(ch.logo, 42.dp)
+                        MuiLogo(ch.logo, 42.dp, name = ch.name)
                         Spacer(Modifier.width(13.dp))
                         Column(Modifier.weight(1f)) {
                             MuiText(ch.name, size = 17, weight = FontWeight.Bold)
@@ -195,14 +199,15 @@ internal fun MuiGuide(
         Spacer(Modifier.height(16.dp))
         val sel = selected
         Row(
-            Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(26.dp)).background(Mui.Card).padding(horizontal = 24.dp),
+            Modifier.fillMaxWidth().height(130.dp).muiCard().padding(horizontal = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (sel != null) {
                 val p = sel.second
                 Box(Modifier.size(width = 173.dp, height = 97.dp).clip(RoundedCornerShape(10.dp)).background(Mui.Raised), contentAlignment = Alignment.Center) {
+                    // The show's picture, or the whole channel tile (never a cropped logo) when it has none.
                     if (!p?.icon.isNullOrBlank()) AsyncImage(model = p?.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    else MuiLogo(sel.first.logo, 44.dp)
+                    else MuiLogo(sel.first.logo, 80.dp, name = sel.first.name)
                 }
                 Spacer(Modifier.width(22.dp))
                 Column(Modifier.weight(1f)) {
@@ -244,17 +249,17 @@ internal fun MuiGuide(
             subtitle = p?.let { "${ch.name} · ${formatClock(it.startMs, use24h)} – ${formatClock(it.stopMs, use24h)}" } ?: ch.name,
             onClose = { menu = null; restore++ },
             items = buildList {
-                if (p == null || p.isLive(now)) add(MuiItem("Watch now") { menu = null; onWatch(ch) })
+                if (p == null || p.isLive(now)) add(MuiItem("Watch now", icon = Icons.Filled.Tv) { menu = null; onWatch(ch) })
                 if (p != null && vm.canWatchFromStart(ch) && p.startMs < now) {
-                    add(MuiItem("Watch from the start") {
+                    add(MuiItem("Watch from the start", icon = Icons.Filled.Replay) {
                         menu = null
                         val ok = if (p.isLive(now)) vm.watchFromStart(ch) else vm.playCatchup(ch, p)
                         if (ok) onWatch(ch) else LiveTvNotice.show("This channel can't replay that")
                     })
                 }
-                if (p != null && p.stopMs > now) add(MuiItem("Record") { menu = null; LiveTvNotice.show(vm.scheduler.add(ch, p)) })
-                if (p != null && p.startMs > now) add(MuiItem("Remind me") { menu = null; vm.toggleReminder(ch, p) })
-                add(MuiItem("Channel options") { menu = null; onChannelMenu(ch) })
+                if (p != null && p.stopMs > now) add(MuiItem("Record", icon = Icons.Filled.FiberManualRecord) { menu = null; LiveTvNotice.show(vm.scheduler.add(ch, p)) })
+                if (p != null && p.startMs > now) add(MuiItem("Remind me", icon = Icons.Filled.Notifications) { menu = null; vm.toggleReminder(ch, p) })
+                add(MuiItem("Channel options", icon = Icons.Filled.MoreHoriz) { menu = null; onChannelMenu(ch) })
             },
         )
     }

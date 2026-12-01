@@ -22,7 +22,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
@@ -44,7 +51,17 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.nuvio.tv.livetv.modern.ModernPrefs
+import com.nuvio.tv.ui.theme.NuvioTheme
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -98,9 +115,10 @@ internal fun MuiLiveTvScreen(
     onOpenSettings: () -> Unit,
     onOpenRecordings: () -> Unit,
     onOpenMultiview: () -> Unit,
-    onOpenClassic: () -> Unit,
     onReturnTo: (String) -> Unit,
     onReturnToSports: () -> Unit,
+    /** True while the floating navigation pill sits in the top-left corner: the top bar starts after it. */
+    reserveNavPill: Boolean = false,
     viewModel: LiveTvViewModel = hiltViewModel(),
 ) {
     val vm = viewModel
@@ -125,7 +143,12 @@ internal fun MuiLiveTvScreen(
     var focusKey by remember { mutableStateOf<String?>(null) }
     var groupFocusTick by remember { mutableIntStateOf(0) }
     var groupRestoreTick by remember { mutableIntStateOf(0) }
+    var focusTick by remember { mutableIntStateOf(0) }
     var lastChannel by remember { mutableStateOf<String?>(null) }
+    // Kept here (not inside the browse page) so coming back from full screen or from a menu keeps the
+    // position instead of starting again from the top.
+    val channelState = rememberLazyListState()
+    val groupState = rememberLazyListState()
 
     DisposableEffect(Unit) {
         vm.playback.attach()
@@ -139,7 +162,6 @@ internal fun MuiLiveTvScreen(
     val playing = remember(pb.channelKey, all) { pb.channelKey?.let { k -> all.firstOrNull { it.key == k } } }
     var previewRect by remember { mutableStateOf<Rect?>(null) }
     var rootPos by remember { mutableStateOf(Offset.Zero) }
-    val density = LocalDensity.current
 
     fun goFull() {
         if (playing == null && pb.channelKey == null) return
@@ -194,21 +216,25 @@ internal fun MuiLiveTvScreen(
         }
     }
 
+    MuiTheme {
     MuiScale(designWidthDp = if (full) 1280f else 1200f) {
-    Box(Modifier.fillMaxSize().background(if (full) Color.Black else Mui.Bg).onGloballyPositioned { rootPos = it.positionInWindow() }) {
+    Box(Modifier.fillMaxSize().muiKeySound().background(if (full) Color.Black else Mui.Bg).onGloballyPositioned { rootPos = it.positionInWindow() }) {
         Box(Modifier.fillMaxSize()) {
             if (!full) {
                 MuiBrowse(
                     vm = vm, ui = ui, programs = programs, now = now, use24h = settings.use24HourClock,
                     favorites = user.favorites, playing = playing, videoHeight = pb.videoHeight, tab = tab,
+                    channelState = channelState, groupState = groupState, reserveNavPill = reserveNavPill,
                     focusKey = focusKey, onFocusKeyUsed = { focusKey = null },
                     jumpGroup = jumpGroup, onJumpUsed = { jumpGroup = null },
                     groupFocusTick = groupFocusTick,
                     groupRestoreTick = groupRestoreTick,
+                    focusTick = focusTick,
                     onChannelFocus = { lastChannel = it },
                     onTab = { tab = it },
                     onSearch = { searchOpen = true },
                     onTools = { toolsOpen = true },
+                    onFocusRestored = { focusKey = null },
                     onPickGroup = { g ->
                         if (g.locked) pinFor = g else { vm.selectGroup(g.id); jumpGroup = g.id }
                     },
@@ -221,11 +247,13 @@ internal fun MuiLiveTvScreen(
                 )
             }
             val r = previewRect
+            // Inside MuiScale a dp is bigger or smaller than a real one: size the video from the scaled density.
+            val sd = LocalDensity.current
             val videoModifier = when {
                 full -> Modifier.fillMaxSize()
                 tab == 0 && r != null -> Modifier
                     .offset { IntOffset((r.left - rootPos.x).roundToInt(), (r.top - rootPos.y).roundToInt()) }
-                    .size(with(density) { r.width.toDp() }, with(density) { r.height.toDp() })
+                    .size(with(sd) { r.width.toDp() }, with(sd) { r.height.toDp() })
                 else -> Modifier.size(1.dp)
             }
             LivePlayerSurface(
@@ -251,7 +279,7 @@ internal fun MuiLiveTvScreen(
 
         channelMenu?.let { ch ->
             MuiChannelOptions(vm, ch, isFavorite = ch.key in user.favorites, channels = ui.channels, groupId = ui.selectedGroupId,
-                onWatchFull = { goFull() }, onClose = { channelMenu = null; focusKey = lastChannel ?: playing?.key })
+                onWatchFull = { goFull() }, onClose = { channelMenu = null; focusKey = lastChannel ?: playing?.key; focusTick++ })
         }
         groupMenu?.let { g -> MuiCategoryOptions(vm, g, onClose = { groupMenu = null; groupRestoreTick++ }) }
         pinFor?.let { g ->
@@ -283,10 +311,10 @@ internal fun MuiLiveTvScreen(
                     MuiItem("Recordings") { toolsOpen = false; onOpenRecordings() },
                     MuiItem("Multiview") { toolsOpen = false; onOpenMultiview() },
                     MuiItem("Refresh playlists and guide") { toolsOpen = false; vm.refresh() },
-                    MuiItem("Classic Live TV", hint = "The original screen, with every old tool") { toolsOpen = false; onOpenClassic() },
                 ),
             )
         }
+    }
     }
     }
 }
@@ -302,16 +330,21 @@ private fun MuiBrowse(
     playing: LiveChannel?,
     videoHeight: Int,
     tab: Int,
+    channelState: LazyListState,
+    groupState: LazyListState,
+    reserveNavPill: Boolean,
     focusKey: String?,
     onFocusKeyUsed: () -> Unit,
     jumpGroup: String?,
     onJumpUsed: () -> Unit,
     groupFocusTick: Int,
     groupRestoreTick: Int,
+    focusTick: Int,
     onChannelFocus: (String) -> Unit,
     onTab: (Int) -> Unit,
     onSearch: () -> Unit,
     onTools: () -> Unit,
+    onFocusRestored: () -> Unit,
     onPickGroup: (ChannelGroup) -> Unit,
     onGroupMenu: (ChannelGroup) -> Unit,
     onChannelOk: (LiveChannel) -> Unit,
@@ -320,18 +353,64 @@ private fun MuiBrowse(
     onMounted: () -> Unit,
     onPreviewRect: (Rect) -> Unit,
 ) {
-    val channelState = rememberLazyListState()
-    val groupState = rememberLazyListState()
     val channelReq = remember { FocusRequester() }
     val groupReq = remember { FocusRequester() }
     val tabReq0 = remember { FocusRequester() }
     val tabReq1 = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val k = LocalMuiK.current
+    val groupRowPx = with(density) { 53.dp.toPx() }
+    val channelRowPx = with(density) { 55.dp.toPx() }
 
-    // On arriving (also when coming back from full screen): show the playing channel's group and
-    // put the focus on that channel, or on the current category when nothing plays.
+    // While the navigation menu is open it owns the remote: nothing here may pull the focus back.
+    val sidebarOpen by rememberUpdatedState(com.nuvio.tv.LocalSidebarExpanded.current)
+    var browseHasFocus by remember { mutableStateOf(false) }
+    var cardsHasFocus by remember { mutableStateOf(false) }
+    var groupsHasFocus by remember { mutableStateOf(false) }
+
+    /** Puts the focus on the first of [reqs] that takes it, retrying while rows are still being composed. */
+    suspend fun grab(vararg reqs: FocusRequester): Boolean {
+        repeat(10) {
+            if (sidebarOpen) return false
+            for (r in reqs) {
+                runCatching { r.requestFocus() }
+                withFrameNanos { }
+                if (browseHasFocus) return true
+            }
+            delay(60)
+        }
+        return false
+    }
+
+    val groups = remember(ui.groups, ui.selectedGroupId) {
+        ui.groups.filter { it.id != ChannelGroup.SEARCH || it.id == ui.selectedGroupId }
+    }
+    // Search is the first row of the category list, above Favorites; null stands for it until a search is on.
+    val rows: List<ChannelGroup?> = remember(groups) {
+        val search = groups.firstOrNull { it.id == ChannelGroup.SEARCH }
+        listOf(search) + groups.filter { it.id != ChannelGroup.SEARCH }
+    }
+
+    // On arriving (also when coming back from full screen): show the playing channel's group, centre
+    // it in the category list, and centre the playing channel in the channel list.
+    var arrivalGroup by remember { mutableStateOf<String?>(null) }
+    var arrivalKnown by remember { mutableStateOf(playing == null) }
+    var arrival by remember { mutableStateOf(playing != null) }
+    var groupCentered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        playing?.let { ch -> vm.groupToShow(ch)?.let { vm.selectGroup(it) } }
+        arrivalGroup = playing?.let { vm.groupToShow(it) }
+        arrivalKnown = true
+        arrivalGroup?.let { vm.selectGroup(it) }
         onMounted()
+    }
+    LaunchedEffect(ui.selectedGroupId, rows.size, arrivalKnown) {
+        if (groupCentered || !arrivalKnown) return@LaunchedEffect
+        val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }
+        if (idx < 0) return@LaunchedEffect
+        if (arrivalGroup != null && ui.selectedGroupId != arrivalGroup) return@LaunchedEffect
+        groupState.centerOn(idx, groupRowPx)
+        groupCentered = true
     }
     // OK on a category: once its channels are in, jump to the first one.
     LaunchedEffect(jumpGroup, ui.selectedGroupId, ui.channels) {
@@ -339,54 +418,70 @@ private fun MuiBrowse(
             channelState.scrollToItem(0)
             onJumpUsed()
             delay(60)
-            repeat(6) {
-                if (runCatching { channelReq.requestFocus() }.isSuccess) return@LaunchedEffect
-                delay(60)
-            }
+            grab(channelReq)
         }
     }
     LaunchedEffect(jumpGroup) { if (jumpGroup != null) channelState.scrollToItem(0) }
-    // Focus a given channel (the playing one on arrival).
-    LaunchedEffect(focusKey, ui.channels) {
+    // Focus a given channel (the playing one on arrival, the one you were on after a menu closes).
+    // Falls back to the category list and then the tabs, so the focus is never left nowhere.
+    LaunchedEffect(focusKey, focusTick, ui.channels) {
         val key = focusKey ?: return@LaunchedEffect
         val idx = ui.channels.indexOfFirst { it.key == key }
-        if (idx < 0) return@LaunchedEffect
-        channelState.scrollToItem((idx - 3).coerceAtLeast(0))
-        delay(80)
-        repeat(6) {
-            if (runCatching { channelReq.requestFocus() }.isSuccess) { onFocusKeyUsed(); return@LaunchedEffect }
-            delay(60)
-        }
-        onFocusKeyUsed()
+        if (idx >= 0) {
+            val shown = channelState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (arrival || !shown) channelState.centerOn(idx, channelRowPx)
+            arrival = false
+            withFrameNanos { }
+            withFrameNanos { }
+            grab(channelReq, groupReq, if (tab == 1) tabReq1 else tabReq0)
+        } else if (ui.channels.isNotEmpty() || !ui.hasSources) {
+            grab(groupReq, tabReq0)
+        } else return@LaunchedEffect
+        onFocusRestored()
     }
     LaunchedEffect(groupFocusTick) {
         if (groupFocusTick > 0 && playing == null) {
-            val idx = ui.groups.indexOfFirst { it.id == ui.selectedGroupId }.coerceAtLeast(0)
-            groupState.scrollToItem((idx - 2).coerceAtLeast(0))
-            delay(100)
-            runCatching { groupReq.requestFocus() }
+            val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }.coerceAtLeast(0)
+            groupState.centerOn(idx, groupRowPx)
+            delay(60)
+            grab(groupReq, tabReq0)
         }
     }
-
     LaunchedEffect(groupRestoreTick) {
         if (groupRestoreTick > 0) {
-            delay(80)
-            runCatching { groupReq.requestFocus() }
+            val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }
+            if (idx >= 0 && groupState.layoutInfo.visibleItemsInfo.none { it.index == idx }) groupState.centerOn(idx, groupRowPx)
+            delay(40)
+            grab(groupReq, tabReq0)
         }
     }
 
+    // Back inside the channel list (or the preview) goes to the categories; Back there does what it always did.
+    BackHandler(enabled = tab == 0 && cardsHasFocus && !groupsHasFocus) {
+        scope.launch {
+            val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }
+            if (idx >= 0 && groupState.layoutInfo.visibleItemsInfo.none { it.index == idx }) groupState.centerOn(idx, groupRowPx)
+            withFrameNanos { }
+            grab(groupReq, tabReq0)
+        }
+    }
+
+    PrefetchLogos(channelState, remember(ui.channels) { ui.channels.map { it.logo } })
     val clock = remember(now / 60_000L, use24h) {
         SimpleDateFormat(if (use24h) "EEE d MMM · HH:mm" else "EEE d MMM · h:mm a", Locale.getDefault()).format(Date(now))
     }
-    val groups = remember(ui.groups, ui.selectedGroupId) {
-        ui.groups.filter { it.id != ChannelGroup.SEARCH || it.id == ui.selectedGroupId }
-    }
+    // The floating navigation pill sits in the top-left corner: the tabs start after it.
+    val pillInset = if (reserveNavPill) ((NuvioTheme.spacing.lg.value + 176f) / k - 12f).coerceAtLeast(0f).dp else 0.dp
+
     // Design frame: content starts 12 after the rail and stops 48 before the right edge; the pills
     // sit 27 from the top and the three cards run from y=106 to 28 above the bottom.
-    Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 48.dp, top = 27.dp, bottom = 28.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(start = 12.dp, end = 48.dp, top = 27.dp, bottom = 28.dp)
+            .onFocusChanged { browseHasFocus = it.hasFocus },
+    ) {
         // ---- top bar: coming up from the lists always lands on the tab you are on
         Row(
-            Modifier.fillMaxWidth().height(50.dp)
+            Modifier.fillMaxWidth().height(50.dp).padding(start = pillInset)
                 .focusProperties { enter = { if (tab == 1) tabReq1 else tabReq0 } }
                 .focusGroup(),
             verticalAlignment = Alignment.CenterVertically,
@@ -395,11 +490,9 @@ private fun MuiBrowse(
             Spacer(Modifier.width(10.dp))
             MuiPill("Guide", selected = tab == 1, requester = tabReq1, vector = Icons.Filled.CalendarMonth, onClick = { onTab(1) })
             Spacer(Modifier.weight(1f))
-            MuiRoundButton(Icons.Filled.Search, size = 44.dp, onClick = onSearch)
-            Spacer(Modifier.width(8.dp))
             MuiRoundButton(Icons.Filled.Tune, size = 44.dp, onClick = onTools)
-            Spacer(Modifier.width(20.dp))
-            MuiText(clock, size = 17, weight = FontWeight.SemiBold, color = Mui.Dim)
+            Spacer(Modifier.width(18.dp))
+            MuiText(clock, size = 15, weight = FontWeight.SemiBold, color = Mui.Dim)
         }
         Spacer(Modifier.height(if (tab == 1) 16.dp else 29.dp))
 
@@ -413,24 +506,32 @@ private fun MuiBrowse(
             return@Column
         }
 
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+        Row(
+            Modifier.fillMaxSize().onFocusChanged { cardsHasFocus = it.hasFocus },
+            horizontalArrangement = Arrangement.spacedBy(17.dp),
+        ) {
             // ---- categories
-            Box(Modifier.weight(260f).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(Mui.Card)) {
+            Box(Modifier.weight(260f).fillMaxHeight().muiCard().onFocusChanged { groupsHasFocus = it.hasFocus }) {
                 LazyColumn(
                     Modifier.fillMaxSize(), state = groupState,
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    items(groups, key = { it.id }) { g ->
-                        val selected = g.id == ui.selectedGroupId
-                        CategoryRow(g, selected, if (selected) groupReq else null, onOk = { onPickGroup(g) }, onLong = { onGroupMenu(g) })
+                    itemsIndexed(rows, key = { _, g -> g?.id ?: "*search" }) { i, g ->
+                        val selected = g != null && g.id == ui.selectedGroupId
+                        CategoryRow(
+                            g, selected, if (selected) groupReq else null,
+                            modifier = if (i == rows.lastIndex) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier,
+                            onOk = { if (g == null || g.id == ChannelGroup.SEARCH) onSearch() else onPickGroup(g) },
+                            onLong = { if (g != null && g.id != ChannelGroup.SEARCH) onGroupMenu(g) },
+                        )
                     }
                 }
                 ListFade(Modifier.align(Alignment.BottomCenter))
             }
 
             // ---- channels
-            Box(Modifier.weight(458f).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(Mui.Card)) {
+            Box(Modifier.weight(458f).fillMaxHeight().muiCard()) {
                 if (ui.channels.isEmpty()) {
                     MuiText(
                         if (!ui.hasSources) "Add a playlist in Live TV settings" else "No channels here",
@@ -442,12 +543,14 @@ private fun MuiBrowse(
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 40.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(ui.channels, key = { it.key }) { ch ->
+                    itemsIndexed(ui.channels, key = { _, c -> c.key }) { i, ch ->
                         val isFirstOrTarget = if (focusKey != null) ch.key == focusKey else ch.key == ui.channels.first().key
                         ChannelRow(
                             ch = ch, list = programs[ch.key], now = now,
                             playing = ch.key == playing?.key, favorite = ch.key in favorites,
                             requester = if (isFirstOrTarget) channelReq else null,
+                            // The last channel is the end of the list: Down does nothing instead of jumping elsewhere.
+                            modifier = if (i == ui.channels.lastIndex) Modifier.focusProperties { down = FocusRequester.Cancel } else Modifier,
                             onOk = { onChannelOk(ch) }, onLong = { onChannelMenu(ch) },
                             onFocus = { onChannelFocus(ch.key) },
                         )
@@ -457,7 +560,7 @@ private fun MuiBrowse(
             }
 
             // ---- preview + info
-            Box(Modifier.weight(387f).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(Mui.Card)) {
+            Box(Modifier.weight(387f).fillMaxHeight().muiCard()) {
                 PreviewInfo(
                     playing = playing, programs = programs, now = now, use24h = use24h,
                     quality = qualityLabel(videoHeight),
@@ -466,6 +569,13 @@ private fun MuiBrowse(
             }
         }
     }
+}
+
+/** Scrolls so that item [index] lands in the middle of the list (or as near as the ends allow). */
+private suspend fun LazyListState.centerOn(index: Int, rowPx: Float) {
+    val view = layoutInfo.viewportSize.height.toFloat()
+    val rows = if (view > 0f) view / rowPx else 8f
+    scrollToItem((index - ((rows - 1f) / 2f).toInt()).coerceAtLeast(0))
 }
 
 /** 1080 / 720 / 4K label from the stream's height, or null when it is not known yet. */
@@ -486,38 +596,78 @@ private fun ListFade(modifier: Modifier = Modifier) {
     )
 }
 
+/** A vector icon for categories that have no country flag, picked from the words in the title. */
+private fun categoryIcon(title: String): ImageVector {
+    val t = title.lowercase()
+    return when {
+        listOf("sport", "football", "soccer", "match", "liga", "premier", "nba", "nfl", "ufc", "dazn", "bein").any { it in t } -> Icons.Filled.SportsSoccer
+        listOf("movie", "cinema", "film", "vod").any { it in t } -> Icons.Filled.Movie
+        listOf("news", "info", "actualit").any { it in t } -> Icons.Filled.Info
+        listOf("kid", "child", "cartoon", "junior", "anime").any { it in t } -> Icons.Filled.ChildCare
+        listOf("music", "musique", "mtv", "hits").any { it in t } -> Icons.Filled.MusicNote
+        listOf("radio").any { it in t } -> Icons.Filled.Radio
+        listOf("doc", "discovery", "nature", "history", "explor").any { it in t } -> Icons.Filled.Explore
+        listOf("world", "global", "inter", "4k", "uhd", "hd").any { it in t } -> Icons.Filled.Public
+        else -> Icons.Filled.Tv
+    }
+}
+
 @Composable
 private fun CategoryRow(
-    g: ChannelGroup,
+    g: ChannelGroup?,
     selected: Boolean,
     requester: FocusRequester?,
+    modifier: Modifier = Modifier,
     onOk: () -> Unit,
     onLong: () -> Unit,
 ) {
     MuiFocusBox(
-        Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false,
+        modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false,
         requester = requester, onClick = onOk, onLong = onLong, fill = Mui.Raised,
     ) { focused ->
         val lit = selected || focused
+        val accent = Mui.accent
         Row(
             Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (selected) Mui.Raised else Color.Transparent)
+                // The category you are in stays tinted in the accent colour with a bar at its edge,
+                // whichever list the cursor is in.
+                .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                .drawBehind {
+                    if (selected) {
+                        drawRoundRect(
+                            accent, Offset(0f, size.height * 0.24f), Size(4.dp.toPx(), size.height * 0.52f),
+                            androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                        )
+                    }
+                }
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The design keeps a 24 px slot here: a flag for countries, a globe for International,
-            // and empty for Recents / Favorites so every name lines up.
+            // A 24 px slot so every name lines up: Search / Favorites / Recents / All channels have
+            // their own icon, countries their flag, everything else an icon picked from its name.
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                when (g.id) {
-                    ChannelGroup.FAVORITES, ChannelGroup.RECENT, ChannelGroup.ALL, ChannelGroup.SEARCH -> Unit
-                    else -> MuiFlagFor(g.title, 24.dp)
+                val tint = if (lit) Mui.Text else Mui.Dim
+                when (g?.id) {
+                    null, ChannelGroup.SEARCH -> Icon(Icons.Filled.Search, null, tint = tint, modifier = Modifier.size(22.dp))
+                    ChannelGroup.FAVORITES -> Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.size(22.dp))
+                    ChannelGroup.RECENT -> Icon(Icons.Filled.History, null, tint = tint, modifier = Modifier.size(22.dp))
+                    ChannelGroup.ALL -> Icon(Icons.Filled.GridView, null, tint = tint, modifier = Modifier.size(20.dp))
+                    else -> {
+                        val title = g?.title.orEmpty()
+                        val flag = remember(title) { ModernPrefs.flags && MuiFlags.detect(title) != null }
+                        if (flag) MuiFlagFor(title, 24.dp)
+                        else Icon(categoryIcon(title), null, tint = tint, modifier = Modifier.size(21.dp))
+                    }
                 }
             }
             Spacer(Modifier.width(15.dp))
-            MuiText(if (g.id == ChannelGroup.RECENT) "Recents" else g.title, size = 17, weight = FontWeight.SemiBold,
-                color = if (lit) Mui.Text else Mui.Dim, modifier = Modifier.weight(1f))
-            if (g.locked) Icon(Icons.Filled.Lock, null, tint = Mui.Dim, modifier = Modifier.padding(end = 6.dp).size(15.dp))
-            MuiText("${g.count}", size = 16, weight = FontWeight.SemiBold, color = Mui.Dim)
+            MuiText(
+                when (g?.id) { null -> "Search"; ChannelGroup.RECENT -> "Recents"; else -> g?.title.orEmpty() },
+                size = 17, weight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (lit) Mui.Text else Mui.Dim, modifier = Modifier.weight(1f),
+            )
+            if (g?.locked == true) Icon(Icons.Filled.Lock, null, tint = Mui.Dim, modifier = Modifier.padding(end = 6.dp).size(15.dp))
+            if (g != null) MuiText("${g.count}", size = 16, weight = FontWeight.SemiBold, color = Mui.Dim)
         }
     }
 }
@@ -530,31 +680,42 @@ private fun ChannelRow(
     playing: Boolean,
     favorite: Boolean,
     requester: FocusRequester?,
+    modifier: Modifier = Modifier,
     onOk: () -> Unit,
     onLong: () -> Unit,
     onFocus: () -> Unit,
 ) {
     val cur = list?.firstOrNull { now >= it.startMs && now < it.stopMs }
     MuiFocusBox(
-        Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false,
+        modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), scale = 1f, ring = false,
         requester = requester, onClick = onOk, onLong = onLong, fill = Mui.Raised,
         onFocusChange = { if (it) onFocus() },
     ) { focused ->
+        val accent = Mui.accent
         Row(
             Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (playing) Mui.Raised else Color.Transparent)
+                .background(if (playing) accent.copy(alpha = 0.10f) else Color.Transparent)
+                .drawBehind {
+                    // The cursor: a bold accent bar at the row's edge while you browse channels.
+                    if (focused) {
+                        drawRoundRect(
+                            accent, Offset(0f, size.height * 0.18f), Size(5.dp.toPx(), size.height * 0.64f),
+                            androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        )
+                    }
+                }
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MuiText("${ch.number}", size = 16, weight = FontWeight.Medium, color = Mui.Dim, modifier = Modifier.width(57.dp))
-            MuiLogo(ch.logo, 42.dp)
+            MuiLogo(ch.logo, 42.dp, name = ch.name)
             Spacer(Modifier.width(15.dp))
             Column(Modifier.weight(1f)) {
                 MuiText(ch.name, size = 17, weight = FontWeight.SemiBold)
                 if (cur != null) MuiText(cur.title, size = 15, color = Mui.Dim)
             }
             if (favorite) Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.padding(start = 8.dp).size(20.dp))
-            if (playing) Icon(Icons.Filled.Equalizer, null, tint = Mui.Text, modifier = Modifier.padding(start = 8.dp).size(24.dp))
+            if (playing) MuiPlayingBars(Modifier.padding(start = 10.dp), color = accent, size = 22.dp)
         }
     }
 }
@@ -576,14 +737,14 @@ private fun PreviewInfo(
             if (playing != null) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(10.dp), dot = true, solid = true)
             if (playing != null && quality != null) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(10.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC000000))
-                    .padding(horizontal = 9.dp, vertical = 3.dp)) { MuiText(quality, size = 16, weight = FontWeight.SemiBold) }
+                    .padding(horizontal = 9.dp, vertical = 3.dp)) { MuiText(quality, size = 14, weight = FontWeight.SemiBold) }
             }
         }
         Spacer(Modifier.height(14.dp))
         if (playing == null) {
             Column(Modifier.padding(horizontal = 6.dp)) {
-                MuiText("Pick a channel to watch", size = 19, weight = FontWeight.Bold)
-                MuiText("OK plays it here. OK again opens it full screen.", size = 16, color = Mui.Dim, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
+                MuiText("Pick a channel to watch", size = 17, weight = FontWeight.Bold)
+                MuiText("OK plays it here. OK again opens it full screen.", size = 14, color = Mui.Dim, maxLines = 2, modifier = Modifier.padding(top = 6.dp))
             }
             return@Column
         }
@@ -593,16 +754,16 @@ private fun PreviewInfo(
         Row(Modifier.padding(horizontal = 0.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.width(75.dp).padding(start = 0.dp)) {
                 if (cur != null) {
-                    MuiText(formatClock(cur.startMs, use24h), size = 17, weight = FontWeight.SemiBold)
+                    MuiText(formatClock(cur.startMs, use24h), size = 15, weight = FontWeight.SemiBold)
                     MuiLiveTag(Modifier.padding(top = 6.dp))
                 }
             }
             Column(Modifier.weight(1f)) {
-                MuiText(cur?.title ?: "No guide for this channel", size = 20, weight = FontWeight.Bold, maxLines = 2)
-                MuiText(listOfNotNull(cur?.category, playing.name).joinToString(" · "), size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
+                MuiText(cur?.title ?: "No guide for this channel", size = 17, weight = FontWeight.Bold, maxLines = 2)
+                MuiText(listOfNotNull(cur?.category, playing.name).joinToString(" · "), size = 14, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
                 if (cur != null) {
                     MuiProgress(cur.progress(now), Modifier.padding(top = 10.dp), height = 4.dp)
-                    MuiText("${((cur.stopMs - now) / 60_000L).coerceAtLeast(0)} min left", size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 6.dp))
+                    MuiText("${((cur.stopMs - now) / 60_000L).coerceAtLeast(0)} min left", size = 14, color = Mui.Dim, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
@@ -610,20 +771,20 @@ private fun PreviewInfo(
             Box(Modifier.padding(top = 14.dp, bottom = 14.dp, start = 75.dp).fillMaxWidth().height(1.dp).background(Mui.Line))
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.width(75.dp)) {
-                    MuiText(formatClock(next.startMs, use24h), size = 17, color = Mui.Dim, weight = FontWeight.SemiBold)
+                    MuiText(formatClock(next.startMs, use24h), size = 15, color = Mui.Dim, weight = FontWeight.SemiBold)
                     MuiNextTag(Modifier.padding(top = 6.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    MuiText(next.title, size = 20, weight = FontWeight.Bold, color = Mui.Dim)
-                    MuiText(next.category ?: "", size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
+                    MuiText(next.title, size = 17, weight = FontWeight.Bold, color = Mui.Dim)
+                    MuiText(next.category ?: "", size = 14, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.padding(start = 6.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            MuiText("Hold OK for channel options", size = 16, color = Mui.Dim, maxLines = 2, modifier = Modifier.weight(1f))
+            MuiText("Hold OK for channel options", size = 14, color = Mui.Dim, maxLines = 2, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
-            MuiPill("Options", selected = false, vector = Icons.Filled.MoreHoriz, height = 46.dp, off = Mui.Raised, onClick = onOptions)
+            MuiPill("Options", selected = false, vector = Icons.Filled.MoreHoriz, height = 42.dp, off = Mui.Raised, onClick = onOptions)
         }
     }
 }

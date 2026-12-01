@@ -13,6 +13,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -66,6 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.imageLoader
+import kotlinx.coroutines.flow.collectLatest
 import com.nuvio.tv.livetv.modern.ModernPrefs
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Dispatchers
@@ -85,13 +88,30 @@ import kotlinx.coroutines.withContext
  */
 
 internal object Mui {
-    // Values sampled from the design (v3): canvas 0D0D0D, cards 242424, selected row 2D2D2D.
-    val Bg = Color(0xFF0D0D0D)
-    val Panel = Color(0xFF242424)
-    val Card = Color(0xFF242424)
-    val Raised = Color(0xFF2D2D2D)
-    val Line = Color(0xFF2E2E2E)
-    val Track = Color(0xFF444444)
+    // Values sampled from the design (v3). They follow the app's AMOLED / Super AMOLED / accent
+    // settings (MuiTheme sets them), so every colour is read through a getter.
+    private var amoled by mutableStateOf(false)
+    private var deep by mutableStateOf(false)
+    private var accentColor by mutableStateOf(Color.White)
+    private var onAccentColor by mutableStateOf(Color.Black)
+
+    fun sync(amoled: Boolean, deep: Boolean, accent: Color, onAccent: Color) {
+        this.amoled = amoled
+        this.deep = deep
+        this.accentColor = accent
+        this.onAccentColor = onAccent
+    }
+
+    val Bg: Color get() = if (amoled) Color.Black else Color(0xFF0D0D0D)
+    val Card: Color get() = if (deep) Color(0xFF0B0B0B) else Color(0xFF242424)
+    val Panel: Color get() = Card
+    val Raised: Color get() = if (deep) Color(0xFF1A1A1A) else Color(0xFF2D2D2D)
+    val Line: Color get() = if (deep) Color(0xFF2B2B2B) else Color(0xFF2E2E2E)
+    val Track: Color get() = if (deep) Color(0xFF2F2F2F) else Color(0xFF444444)
+    /** The grey tile behind a channel logo. */
+    val LogoBg: Color get() = if (deep) Color(0xFF262626) else Color(0xFF3A3A3A)
+    /** Super AMOLED: the cards are nearly black, so they get a thin outline to stay visible. */
+    val deepMode: Boolean get() = deep
     val Text = Color(0xFFFFFFFF)
     val Dim = Color(0xFF808080)
     val Live = Color(0xFFFF5A5F)
@@ -99,7 +119,10 @@ internal object Mui {
     val Star = Color(0xFFF5B041)
     val Scrim = Color(0xCC000000)
 
-    val accent: Color @Composable get() = Color.White
+    /** The Appearance accent (white on the white theme). */
+    val accent: Color get() = accentColor
+    /** Text and icons on top of an accent-coloured surface. */
+    val onAccent: Color get() = onAccentColor
 
     /** OK held this long is a long press (also for remotes that send no key repeats). */
     const val LONG_PRESS_MS = 500L
@@ -111,12 +134,34 @@ internal object Mui {
  */
 @Composable
 internal fun MuiScale(designWidthDp: Float = 1200f, content: @Composable () -> Unit) {
+    // A menu opened on top of an already scaled screen uses that screen's scale.
+    if (LocalMuiScaled.current) { content(); return }
     val d = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wDp = constraints.maxWidth / d.density
-        val k = (wDp / designWidthDp).coerceIn(0.55f, 1.4f)
-        CompositionLocalProvider(LocalDensity provides Density(d.density * k, d.fontScale)) { content() }
+        val hDp = constraints.maxHeight / d.density
+        // Fit both ways: a 16:10 monitor, a 4:3 or an ultrawide screen keeps the design's
+        // proportions (nothing is cut at the bottom) and the spare width just shows more content.
+        val designHeightDp = designWidthDp * 9f / 16f
+        val k = minOf(wDp / designWidthDp, hDp / designHeightDp).coerceIn(0.5f, 1.8f)
+        CompositionLocalProvider(
+            LocalDensity provides Density(d.density * k, d.fontScale),
+            LocalMuiK provides k,
+            LocalMuiScaled provides true,
+        ) { content() }
     }
+}
+
+/** How much [MuiScale] enlarged (or shrank) the design; real dp = design dp * k. */
+internal val LocalMuiK = androidx.compose.runtime.compositionLocalOf { 1f }
+internal val LocalMuiScaled = androidx.compose.runtime.compositionLocalOf { false }
+
+/** A rounded card surface; on Super AMOLED (near-black cards on black) it also gets a thin outline. */
+internal fun Modifier.muiCard(radius: Dp = 26.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return this.clip(shape).background(Mui.Card).then(
+        if (Mui.deepMode) Modifier.border(1.dp, Mui.Line, shape) else Modifier,
+    )
 }
 
 @Composable
@@ -127,6 +172,7 @@ internal fun MuiText(
     color: Color = Mui.Text,
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
+    align: androidx.compose.ui.text.style.TextAlign? = null,
 ) {
     Text(
         text = text,
@@ -135,6 +181,7 @@ internal fun MuiText(
         fontSize = size.sp,
         fontWeight = weight,
         maxLines = maxLines,
+        textAlign = align,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -161,12 +208,15 @@ internal fun MuiFocusBox(
     onLong: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     fill: Color? = null,
+    /** A soft glow in the accent colour around the box while it is focused (cards). */
+    glow: Boolean = false,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
     // The focus fill fades in and out in the draw phase only (cheap); with Motion "Off" it just switches.
     val fillAlpha by animateFloatAsState(if (focused) 1f else 0f, if (ModernPrefs.animationsOn) tween(120) else snap(), label = "muiFill")
-    val ringColor = Color.White
+    val ringColor = Mui.accent
     val grow = ModernPrefs.scaleOn && scale != 1f
     val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(130), label = "muiFocus")
     val scope = rememberCoroutineScope()
@@ -181,12 +231,20 @@ internal fun MuiFocusBox(
             .onFocusChanged {
                 if (focused != it.isFocused) {
                     focused = it.isFocused
+                    if (it.isFocused) MuiSound.take()?.let { fx -> view.playSoundEffect(fx) }
                     focusChange(it.isFocused)
                 }
             }
             .drawBehind {
                 if (fill != null && fillAlpha > 0f) {
                     drawOutline(shape.createOutline(size, layoutDirection, this), fill, alpha = fillAlpha)
+                }
+                if (focused && glow) {
+                    // Four soft rings, fading outwards: a glow that costs four strokes, only on the focused card.
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    for (i in 4 downTo 1) {
+                        drawOutline(outline, ringColor.copy(alpha = 0.075f * (5 - i)), style = Stroke(2.5.dp.toPx() + i * 5.dp.toPx()))
+                    }
                 }
                 if (focused && ring) {
                     val w = 2.5.dp.toPx()
@@ -256,8 +314,8 @@ internal fun MuiPill(
         onLong = onLong,
         onClick = onClick,
     ) { focused ->
-        val bg = if (selected) Color.White else off
-        val fg = if (selected) Color.Black else Mui.Text
+        val bg = if (selected) Mui.accent else off
+        val fg = if (selected) Mui.onAccent else Mui.Text
         Row(
             Modifier.height(height).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -289,25 +347,79 @@ internal fun MuiRoundButton(
     }
 }
 
-/** A channel logo on a white rounded tile (any logo reads on black); a blank tile when there is none. */
+/**
+ * A channel logo on a square grey tile (so any logo reads on black). With no logo, or one that
+ * will not load, the tile shows the channel's initials (or a TV when there is no name either).
+ */
 @Composable
-internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1.62f) {
-    val ok = !url.isNullOrBlank() && !com.nuvio.tv.livetv.ui.DeadLogos.isDead(url)
+@Suppress("UNUSED_PARAMETER")
+internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1f, name: String? = null) {
+    var failed by remember(url) { mutableStateOf(false) }
+    val ok = !url.isNullOrBlank() && !failed && !com.nuvio.tv.livetv.ui.DeadLogos.isDead(url)
     Box(
-        modifier.size(width = height * wide, height = height).clip(RoundedCornerShape(9.dp))
-            .background(if (ok) Color.White else Mui.Raised),
+        modifier.size(height).clip(RoundedCornerShape(height * 0.2f)).background(Mui.LogoBg),
         contentAlignment = Alignment.Center,
     ) {
         if (ok) {
+            val ctx = LocalContext.current
+            // One fixed small size, so the same decoded bitmap is shared by the list, the guide, the bars
+            // and the prefetch below (cheap on memory, and a cache hit instead of a second download).
+            val request = remember(url) { logoRequest(ctx, url!!) }
             AsyncImage(
-                model = url,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-                onError = { com.nuvio.tv.livetv.ui.DeadLogos.failed(url!!, it.result.throwable) },
+                modifier = Modifier.fillMaxSize().padding(height * 0.1f),
+                onError = {
+                    failed = true
+                    com.nuvio.tv.livetv.ui.DeadLogos.failed(url!!, it.result.throwable)
+                },
             )
+        } else {
+            val letters = name?.let { logoInitials(it) }.orEmpty()
+            if (letters.isNotEmpty()) {
+                Text(letters, color = Mui.Dim, fontWeight = FontWeight.Bold, fontSize = (height.value * 0.34f).sp, maxLines = 1)
+            } else {
+                Icon(androidx.compose.material.icons.Icons.Filled.Tv, null, tint = Mui.Dim, modifier = Modifier.size(height * 0.5f))
+            }
         }
     }
+}
+
+private fun logoRequest(ctx: android.content.Context, url: String) =
+    coil3.request.ImageRequest.Builder(ctx).data(url).size(width = 128, height = 128).build()
+
+/**
+ * Loads the logos just below the visible rows ahead of time: a few at a time, only after the list
+ * has stopped moving for a moment, and never more than [limit], so a weak TV is not flooded.
+ */
+@Composable
+internal fun PrefetchLogos(state: androidx.compose.foundation.lazy.LazyListState, urls: List<String?>, ahead: Int = 24, limit: Int = 24) {
+    val ctx = LocalContext.current
+    val list by rememberUpdatedState(urls)
+    androidx.compose.runtime.LaunchedEffect(state) {
+        androidx.compose.runtime.snapshotFlow { state.firstVisibleItemIndex }.collectLatest { first ->
+            delay(160)
+            val all = list
+            val from = (first + 6).coerceAtMost(all.size)
+            val to = (first + ahead).coerceAtMost(all.size)
+            var n = 0
+            for (i in from until to) {
+                val u = all[i]
+                if (u.isNullOrBlank() || com.nuvio.tv.livetv.ui.DeadLogos.isDead(u)) continue
+                ctx.imageLoader.enqueue(logoRequest(ctx, u))
+                if (++n >= limit) break
+            }
+        }
+    }
+}
+
+/** "USA Paramount TV" -> "PT": up to two letters from the words that are not country or quality tags. */
+private fun logoInitials(name: String): String {
+    val skip = setOf("USA", "US", "UK", "FR", "HD", "FHD", "UHD", "SD", "4K", "TV", "EAST", "WEST", "LHD")
+    val words = name.replace(Regex("^[\\[|(]?[A-Za-z]{2,3}[\\]|)]\\s*"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }
+    val real = words.filter { it.uppercase() !in skip && !it.all { c -> c.isDigit() } }.ifEmpty { words }
+    return real.take(2).joinToString("") { it.take(1) }.uppercase()
 }
 
 @Composable
@@ -334,7 +446,7 @@ internal fun MuiNextTag(modifier: Modifier = Modifier) {
 
 /** A thin progress bar. */
 @Composable
-internal fun MuiProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, color: Color = Color.White) {
+internal fun MuiProgress(fraction: Float, modifier: Modifier = Modifier, height: Dp = 4.dp, color: Color = Mui.accent) {
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f, size.height / 2f)
         drawRoundRect(Mui.Track, size = size, cornerRadius = r)
@@ -391,25 +503,31 @@ internal fun MuiFlagFor(title: String, size: Dp, modifier: Modifier = Modifier) 
     }
 }
 
-// ------------------------------------------------------------------ scrolling without animation
+// ------------------------------------------------------------------ scrolling
 
 /**
- * Inside this, moving the focus scrolls lists with a jump instead of a glide (used for the
- * Sports page: leagues and games scroll vertically without animation).
+ * Moving the focus scrolls lists with a short glide (Motion smooth / light) or a jump (Motion
+ * off), and leaves a peek of what is next: after scrolling down the next row still shows at the
+ * bottom, and a row of cards shows the start of the next card at the right edge, so you can tell
+ * there is more to scroll to. Used by the Sports page.
  */
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 @Composable
-internal fun MuiInstantScroll(content: @Composable () -> Unit) {
-    val spec = remember {
+internal fun MuiScrollSpec(content: @Composable () -> Unit) {
+    val peek = with(LocalDensity.current) { 64.dp.toPx() }
+    val spec = remember(peek) {
         object : BringIntoViewSpec {
-            override val scrollAnimationSpec: AnimationSpec<Float> = snap()
+            override val scrollAnimationSpec: AnimationSpec<Float>
+                get() = if (ModernPrefs.animationsOn) tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing) else snap()
+
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val end = offset + size
+                val margin = minOf(peek, (containerSize - size).coerceAtLeast(0f) / 2f)
                 return when {
-                    offset >= 0f && end <= containerSize -> 0f
-                    offset < 0f && end > containerSize -> 0f
-                    kotlin.math.abs(offset) < kotlin.math.abs(end - containerSize) -> offset
-                    else -> end - containerSize
+                    offset >= margin && end <= containerSize - margin -> 0f
+                    offset < margin && end > containerSize - margin -> 0f
+                    offset < margin -> offset - margin
+                    else -> end - (containerSize - margin)
                 }
             }
         }
