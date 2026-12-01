@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -380,7 +381,7 @@ internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wi
             if (letters.isNotEmpty()) {
                 Text(letters, color = Mui.Dim, fontWeight = FontWeight.Bold, fontSize = (height.value * 0.34f).sp, maxLines = 1)
             } else {
-                Icon(androidx.compose.material.icons.Icons.Filled.Tv, null, tint = Mui.Dim, modifier = Modifier.size(height * 0.5f))
+                Icon(Icons.Filled.Tv, null, tint = Mui.Dim, modifier = Modifier.size(height * 0.5f))
             }
         }
     }
