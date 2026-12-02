@@ -1,5 +1,7 @@
 package com.nuvio.tv.livetv.mui
 
+import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -42,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,12 +82,18 @@ internal fun MuiGuide(
     onWatch: (LiveChannel) -> Unit,
     onChannelMenu: (LiveChannel) -> Unit,
 ) {
+    // The guide fits whatever room it gets: the channel column is about a quarter of the width and the
+    // timeline shows roughly three hours, on a 32" TV, a 4K screen or a monitor alike, with nothing cut off.
+    var wPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val wDp = with(density) { wPx.toDp() }
+    val nameW = if (wDp > 0.dp) (wDp * 0.26f).coerceIn(190.dp, 330.dp) else NAME_W
+    val ppm = if (wDp > 0.dp) ((wDp - nameW) / 195f).coerceIn(3.4.dp, 6.5.dp) else PPM
     val windowStart = remember(now / HALF_HOUR) { (now - 45 * 60_000L) / HALF_HOUR * HALF_HOUR }
     val windowEnd = windowStart + 12 * 60 * 60_000L
-    val totalW = PPM * ((windowEnd - windowStart) / 60_000L).toInt()
+    val totalW = ppm * ((windowEnd - windowStart) / 60_000L).toInt()
     val hScroll = rememberScrollState()
     val listState = rememberLazyListState()
-    val density = LocalDensity.current
     var selected by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(null) }
     var menu by remember { mutableStateOf<Pair<LiveChannel, EpgProgram?>?>(null) }
     val startReq = remember { FocusRequester() }
@@ -91,8 +101,9 @@ internal fun MuiGuide(
     var restore by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val startKey = playingKey?.takeIf { k -> channels.any { it.key == k } } ?: channels.firstOrNull()?.key
 
-    LaunchedEffect(Unit) {
-        hScroll.scrollTo(with(density) { (((now - windowStart) / 60_000f - 50f) * PPM.toPx()).toInt().coerceAtLeast(0) })
+    LaunchedEffect(wPx > 0) {
+        if (wPx == 0) return@LaunchedEffect
+        hScroll.scrollTo(with(density) { (((now - windowStart) / 60_000f - 50f) * ppm.toPx()).toInt().coerceAtLeast(0) })
         val idx = channels.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
         listState.scrollToItem((idx - 2).coerceAtLeast(0))
         delay(120)
@@ -113,18 +124,18 @@ internal fun MuiGuide(
     val dateLabel = remember(now / 3_600_000L, groupTitle) {
         (groupTitle + " · " + SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))).uppercase()
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().onSizeChanged { wPx = it.width }) {
         // ---- ruler (the red chip is now)
-        val nowX = PPM * (((now - windowStart) / 60_000f)).toInt()
+        val nowX = ppm * (((now - windowStart) / 60_000f)).toInt()
         Row(Modifier.fillMaxWidth().height(61.dp)) {
-            Box(Modifier.width(NAME_W).fillMaxHeight(), contentAlignment = Alignment.BottomStart) {
+            Box(Modifier.width(nameW).fillMaxHeight(), contentAlignment = Alignment.BottomStart) {
                 MuiText(dateLabel, size = 15, color = Mui.Dim, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 22.dp))
             }
             Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
                 Box(Modifier.width(totalW).fillMaxHeight()) {
                     var t = windowStart
                     while (t < windowEnd) {
-                        val x = PPM * ((t - windowStart) / 60_000L).toInt()
+                        val x = ppm * ((t - windowStart) / 60_000L).toInt()
                         if (kotlin.math.abs((x - nowX).value) > 40f) {
                             MuiText(
                                 formatClock(t, use24h), size = 15, color = Mui.Dim, weight = FontWeight.SemiBold,
@@ -147,7 +158,7 @@ internal fun MuiGuide(
                 val list = programs[ch.key].orEmpty()
                 Row(Modifier.fillMaxWidth().height(ROW_H)) {
                     Row(
-                        Modifier.width(NAME_W).fillMaxHeight().padding(end = 12.dp),
+                        Modifier.width(nameW).fillMaxHeight().padding(end = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         MuiLogo(ch.logo, 42.dp, name = ch.name)
@@ -159,15 +170,16 @@ internal fun MuiGuide(
                     }
                     Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
                         Box(
-                            Modifier.width(totalW).fillMaxHeight().drawBehind {
-                                val x = ((now - windowStart) / 60_000f) * PPM.toPx()
+                            Modifier.width(totalW).fillMaxHeight().drawWithContent {
+                                drawContent()
+                                val x = ((now - windowStart) / 60_000f) * ppm.toPx()
                                 drawRect(Mui.Live, Offset(x - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height))
                             }
                         ) {
                             val inWindow = list.filter { it.stopMs > windowStart && it.startMs < windowEnd }
                             if (inWindow.isEmpty()) {
                                 GuideCell(
-                                    x = 0.dp, w = totalW, title = "No information", live = false, past = false,
+                                    x = 0.dp, w = totalW, title = stringResource(R.string.mui_no_information), live = false, past = false, progress = 0f,
                                     requester = if (ch.key == startKey) startReq else null,
                                     onFocus = { selected = ch to null },
                                     onOk = { onWatch(ch) }, onLong = { onChannelMenu(ch) },
@@ -178,11 +190,12 @@ internal fun MuiGuide(
                                 }
                                 val s = maxOf(p.startMs, windowStart)
                                 val e = minOf(p.stopMs, windowEnd)
-                                val x = PPM * ((s - windowStart) / 60_000L).toInt()
-                                val w = (PPM * ((e - s) / 60_000L).toInt() - 4.dp).coerceAtLeast(28.dp)
+                                val x = ppm * ((s - windowStart) / 60_000L).toInt()
+                                val w = (ppm * ((e - s) / 60_000L).toInt() - 4.dp).coerceAtLeast(28.dp)
                                 val live = p.isLive(now)
                                 GuideCell(
                                     x = x, w = w, title = p.title, live = live, past = p.stopMs <= now,
+                                    progress = if (live) p.progress(now) else 0f,
                                     requester = if (isSel) selReq else if (ch.key == startKey && live) startReq else null,
                                     onFocus = { selected = ch to p },
                                     onOk = { if (live) onWatch(ch) else menu = ch to p },
@@ -228,15 +241,15 @@ internal fun MuiGuide(
                     if (!p?.description.isNullOrBlank()) MuiText(p?.description ?: "", size = 16, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                MuiPill("Watch", selected = true, vector = Icons.Filled.Tv, onClick = {
+                MuiPill(stringResource(R.string.mui_watch), selected = true, vector = Icons.Filled.Tv, onClick = {
                     if (p == null || p.isLive(now)) onWatch(sel.first) else menu = sel.first to p
                 })
                 if (p != null && p.stopMs > now) {
                     Spacer(Modifier.width(10.dp))
-                    MuiPill("Record", selected = false, vector = Icons.Filled.RadioButtonUnchecked, off = Color.Transparent, onClick = { LiveTvNotice.show(vm.scheduler.add(sel.first, p)) })
+                    MuiPill(stringResource(R.string.mui_record), selected = false, vector = Icons.Filled.RadioButtonUnchecked, off = Color.Transparent, onClick = { LiveTvNotice.show(vm.scheduler.add(sel.first, p)) })
                 }
             } else {
-                MuiText("Move over a show to see it here", size = 17, color = Mui.Dim, modifier = Modifier.padding(start = 8.dp))
+                MuiText(stringResource(R.string.mui_move_over_a_show_to_see_it_here), size = 17, color = Mui.Dim, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -249,17 +262,17 @@ internal fun MuiGuide(
             subtitle = p?.let { "${ch.name} · ${formatClock(it.startMs, use24h)} – ${formatClock(it.stopMs, use24h)}" } ?: ch.name,
             onClose = { menu = null; restore++ },
             items = buildList {
-                if (p == null || p.isLive(now)) add(MuiItem("Watch now", icon = Icons.Filled.Tv) { menu = null; onWatch(ch) })
+                if (p == null || p.isLive(now)) add(MuiItem(stringResource(R.string.mui_watch_now), icon = Icons.Filled.Tv) { menu = null; onWatch(ch) })
                 if (p != null && vm.canWatchFromStart(ch) && p.startMs < now) {
-                    add(MuiItem("Watch from the start", icon = Icons.Filled.Replay) {
+                    add(MuiItem(stringResource(R.string.mui_watch_from_the_start), icon = Icons.Filled.Replay) {
                         menu = null
                         val ok = if (p.isLive(now)) vm.watchFromStart(ch) else vm.playCatchup(ch, p)
                         if (ok) onWatch(ch) else LiveTvNotice.show("This channel can't replay that")
                     })
                 }
-                if (p != null && p.stopMs > now) add(MuiItem("Record", icon = Icons.Filled.FiberManualRecord) { menu = null; LiveTvNotice.show(vm.scheduler.add(ch, p)) })
-                if (p != null && p.startMs > now) add(MuiItem("Remind me", icon = Icons.Filled.Notifications) { menu = null; vm.toggleReminder(ch, p) })
-                add(MuiItem("Channel options", icon = Icons.Filled.MoreHoriz) { menu = null; onChannelMenu(ch) })
+                if (p != null && p.stopMs > now) add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { menu = null; LiveTvNotice.show(vm.scheduler.add(ch, p)) })
+                if (p != null && p.startMs > now) add(MuiItem(stringResource(R.string.mui_remind_me), icon = Icons.Filled.Notifications) { menu = null; vm.toggleReminder(ch, p) })
+                add(MuiItem(stringResource(R.string.mui_channel_options), icon = Icons.Filled.MoreHoriz) { menu = null; onChannelMenu(ch) })
             },
         )
     }
@@ -272,6 +285,7 @@ private fun GuideCell(
     title: String,
     live: Boolean,
     past: Boolean,
+    progress: Float,
     requester: FocusRequester?,
     onFocus: () -> Unit,
     onOk: () -> Unit,
@@ -286,9 +300,22 @@ private fun GuideCell(
         onClick = onOk,
         onLong = onLong,
     ) { focused ->
+        val accent = Mui.accent
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
-                .background(if (focused) Mui.Raised else Mui.Card)
+                // Now: tinted with the accent; the show under the cursor: the lighter highlight and an accent bar.
+                .background(if (focused) Mui.Focus else if (live) accent.copy(alpha = 0.14f) else Mui.Card)
+                .drawBehind {
+                    if (focused) {
+                        drawRoundRect(
+                            accent, Offset(0f, size.height * 0.2f), Size(4.dp.toPx(), size.height * 0.6f),
+                            androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                        )
+                    }
+                    if (live && progress > 0f) {
+                        drawRect(accent.copy(alpha = 0.85f), Offset(0f, size.height - 3.dp.toPx()), Size(size.width * progress.coerceIn(0f, 1f), 3.dp.toPx()))
+                    }
+                }
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {

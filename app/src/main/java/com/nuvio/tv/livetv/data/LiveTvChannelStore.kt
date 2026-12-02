@@ -80,7 +80,8 @@ class LiveTvChannelStore @Inject constructor(
         // Channel name editor: prefixes/suffixes removed from names you haven't renamed yourself.
         val terms = com.nuvio.tv.livetv.model.ChannelNameEditor.terms(s.nameRemovals)
         val cleaned = cleanedNames(channels, s.nameRemovals, terms)
-        if (user.channelNames.isEmpty() && user.channelNumbers.isEmpty() && user.groupNames.isEmpty() && terms.isEmpty()) channels
+        val auto = s.cleanChannelNames
+        if (user.channelNames.isEmpty() && user.channelNumbers.isEmpty() && user.groupNames.isEmpty() && terms.isEmpty() && !auto) channels
         else {
             // Renames and numbers are saved against the channel's key (playlist + tvg-id + name).
             // Providers often change channel names (event titles, "HD"/"ᴴᴰ" tags, status
@@ -103,7 +104,8 @@ class LiveTvChannelStore @Inject constructor(
                 val id = stableId(c.key)
                 c.copy(
                     name = user.channelNames[c.key] ?: id?.let { namesById[it] }
-                        ?: cleaned[c.key] ?: c.name,
+                        ?: cleaned[c.key]?.let { if (auto) com.nuvio.tv.livetv.model.ChannelNameEditor.autoClean(it) else it }
+                        ?: (if (auto) com.nuvio.tv.livetv.model.ChannelNameEditor.autoClean(c.name) else c.name),
                     number = user.channelNumbers[c.key] ?: id?.let { numbersById[it] } ?: c.number,
                     group = user.groupNames[c.groupId] ?: cleanedGroups[c.group] ?: c.group
                 )

@@ -60,6 +60,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +110,11 @@ internal object Mui {
     val Card: Color get() = if (deep) Color(0xFF0B0B0B) else Color(0xFF242424)
     val Panel: Color get() = Card
     val Raised: Color get() = if (deep) Color(0xFF1A1A1A) else Color(0xFF2D2D2D)
+    /**
+     * The highlight of the row the cursor is on: clearly lighter than the card (so it reads from the
+     * couch) but nowhere near white, and nudged towards the Appearance accent.
+     */
+    val Focus: Color get() = lerp(if (deep) Color(0xFF262626) else Color(0xFF3C3C3C), accentColor, 0.10f)
     val Line: Color get() = if (deep) Color(0xFF2B2B2B) else Color(0xFF2E2E2E)
     val Track: Color get() = if (deep) Color(0xFF2F2F2F) else Color(0xFF444444)
     /** The grey tile behind a channel logo. */
@@ -139,13 +146,16 @@ internal fun MuiScale(designWidthDp: Float = 1200f, content: @Composable () -> U
     // A menu opened on top of an already scaled screen uses that screen's scale.
     if (LocalMuiScaled.current) { content(); return }
     val d = LocalDensity.current
+    // Settings > Live TV > Look > Interface size: a bigger level lays the design out as if the screen
+    // were narrower (so everything grows together and nothing is cut off); smaller shows more.
+    val level = ModernPrefs.sizeFactor
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wDp = constraints.maxWidth / d.density
         val hDp = constraints.maxHeight / d.density
         // Fit both ways: a 16:10 monitor, a 4:3 or an ultrawide screen keeps the design's
         // proportions (nothing is cut at the bottom) and the spare width just shows more content.
         val designHeightDp = designWidthDp * 9f / 16f
-        val k = minOf(wDp / designWidthDp, hDp / designHeightDp).coerceIn(0.5f, 1.8f)
+        val k = (minOf(wDp / designWidthDp, hDp / designHeightDp) * level).coerceIn(0.5f, 2.4f)
         CompositionLocalProvider(
             LocalDensity provides Density(d.density * k, d.fontScale),
             LocalMuiK provides k,
@@ -164,6 +174,55 @@ internal fun Modifier.muiCard(radius: Dp = 26.dp): Modifier {
     return this.clip(shape).background(Mui.Card).then(
         if (Mui.deepMode) Modifier.border(1.dp, Mui.Line, shape) else Modifier,
     )
+}
+
+/**
+ * Keeps a row clear of the floating navigation pill. It reads the pill's measured edge (see
+ * [NavChrome]) in the layout phase, so it follows the pill as it grows or shrinks without
+ * recomposing, and works at any TV size, monitor size or interface size. [startEdge] is where the
+ * row would start without the pill (the screen's start margin).
+ */
+/** The same space at the left, right and bottom edge of every redesigned screen. */
+internal val MuiMargin = 28.dp
+
+internal fun Modifier.muiNavPillInset(enabled: Boolean, startEdge: Dp, gap: Dp = 14.dp): Modifier =
+    if (!enabled) this else this.layout { measurable, constraints ->
+        val inset = (NavChrome.pillEndPx.intValue + gap.roundToPx() - startEdge.roundToPx()).coerceAtLeast(0)
+        val placeable = measurable.measure(
+            constraints.copy(
+                minWidth = (constraints.minWidth - inset).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth - inset).coerceAtLeast(0),
+            ),
+        )
+        layout(placeable.width + inset, placeable.height) { placeable.placeRelative(inset, 0) }
+    }
+
+/**
+ * A menu or dialog owns the remote while it is open: Left and Right that nothing inside used would
+ * otherwise reach the app's navigation menu and open it (leaving the menu behind it unusable).
+ */
+internal fun Modifier.muiTrapSideKeys(): Modifier = this.onKeyEvent { e ->
+    val k = e.nativeKeyEvent.keyCode
+    k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+}
+
+/**
+ * Left/Right that would run past the edge of a screen. A press opens the navigation menu (as it
+ * always did), but a key that is merely held down no longer does: the repeat that arrives after the
+ * focus has reached the first card is swallowed, so holding Left never flings you into the menu.
+ */
+@Composable
+internal fun Modifier.muiHoldLeftStopsAtEdge(): Modifier {
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    return this.onKeyEvent { e ->
+        val k = e.nativeKeyEvent.keyCode
+        val left = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        val right = k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        if ((left || right) && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0) {
+            fm.moveFocus(if (left) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)
+            true
+        } else false
+    }
 }
 
 @Composable
@@ -216,11 +275,11 @@ internal fun MuiFocusBox(
 ) {
     var focused by remember { mutableStateOf(false) }
     val view = androidx.compose.ui.platform.LocalView.current
-    // The focus fill fades in and out in the draw phase only (cheap); with Motion "Off" it just switches.
-    val fillAlpha by animateFloatAsState(if (focused) 1f else 0f, if (ModernPrefs.animationsOn) tween(120) else snap(), label = "muiFill")
+    // The fill and the cursor bar are drawn from the same state in the same frame, so they can never disagree.
+    val fillAlpha = if (focused) 1f else 0f
     val ringColor = Mui.accent
     val grow = ModernPrefs.scaleOn && scale != 1f
-    val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(130), label = "muiFocus")
+    val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(80, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "muiFocus")
     val scope = rememberCoroutineScope()
     val press = remember { PressState() }
     val click by rememberUpdatedState(onClick)
@@ -396,14 +455,16 @@ private fun logoRequest(ctx: android.content.Context, url: String) =
  * has stopped moving for a moment, and never more than [limit], so a weak TV is not flooded.
  */
 @Composable
-internal fun PrefetchLogos(state: androidx.compose.foundation.lazy.LazyListState, urls: List<String?>, ahead: Int = 24, limit: Int = 24) {
+internal fun PrefetchLogos(state: androidx.compose.foundation.lazy.LazyListState, urls: List<String?>, ahead: Int = 40, limit: Int = 40) {
     val ctx = LocalContext.current
     val list by rememberUpdatedState(urls)
     androidx.compose.runtime.LaunchedEffect(state) {
-        androidx.compose.runtime.snapshotFlow { state.firstVisibleItemIndex }.collectLatest { first ->
-            delay(160)
+        // Starts again when the list scrolls OR when another category's channels arrive (the position can stay at 0).
+        androidx.compose.runtime.snapshotFlow { Triple(state.firstVisibleItemIndex, list.size, list.firstOrNull()) }.collectLatest { (first, _, _) ->
+            delay(60)
             val all = list
-            val from = (first + 6).coerceAtMost(all.size)
+            // Rows just above too (going back up), and a screenful and more below.
+            val from = (first - 4).coerceAtLeast(0)
             val to = (first + ahead).coerceAtMost(all.size)
             var n = 0
             for (i in from until to) {
@@ -520,7 +581,7 @@ internal fun MuiScrollSpec(content: @Composable () -> Unit) {
     val spec = remember(peek) {
         object : BringIntoViewSpec {
             override val scrollAnimationSpec: AnimationSpec<Float>
-                get() = if (ModernPrefs.animationsOn) tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing) else snap()
+                get() = muiScrollSpec()
 
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                 val end = offset + size
@@ -531,6 +592,39 @@ internal fun MuiScrollSpec(content: @Composable () -> Unit) {
                     offset < margin -> offset - margin
                     else -> end - (containerSize - margin)
                 }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/**
+ * The glide used whenever the cursor moves a list. A short LINEAR tween: when a key is held, every
+ * repeat starts a new glide, and ease-in/ease-out curves (or the default spring) stop and start again
+ * at every row, which is what made scrolling stutter. Linear glides join up into one steady motion.
+ * With Motion "Off" there is no glide at all.
+ */
+internal fun muiScrollSpec(): AnimationSpec<Float> =
+    if (ModernPrefs.animationsOn) tween(durationMillis = 110, easing = androidx.compose.animation.core.LinearEasing) else snap()
+
+/**
+ * Lists that keep the row you are on in the middle of the viewing area (channels and categories):
+ * the cursor moves, the list glides the other way by exactly the same distance. Near the ends of a
+ * list, where the row cannot be centred, the list simply stops.
+ */
+@Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+@Composable
+internal fun MuiCenterScroll(content: @Composable () -> Unit) {
+    val spec = remember {
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float>
+                get() = muiScrollSpec()
+
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val target = (containerSize - size) / 2f
+                val d = offset - target
+                // Ignore sub-pixel differences so a row that is already centred never starts a glide.
+                return if (kotlin.math.abs(d) < 1f) 0f else d
             }
         }
     }

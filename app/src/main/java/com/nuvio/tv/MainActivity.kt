@@ -127,6 +127,10 @@ import com.nuvio.tv.ui.components.startupDestinationForRoute
 import com.nuvio.tv.core.runtime.PluginRuntimeHooks
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.os.ConfigurationCompat
@@ -2315,7 +2319,8 @@ private fun ModernSidebarScaffold(
             sidebarCollapsePending = false
             pendingContentFocusTransfer = false
             pendingSidebarFocusRequest = false
-            isFloatingPillIconOnly = false
+            // Live TV fork: keep the pill's size while it is hidden (full screen), so it comes back as it
+            // left instead of re-expanding and shrinking again.
         }
     }
 
@@ -2790,9 +2795,25 @@ private fun CollapsedSidebarPill(
         ))
     }
 
+    // Live TV fork: the redesigned Live TV / Sports top bars start after the pill, so they need its real edge.
+    val pillRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue = 0
+            com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = 0
+        }
+    }
     Row(
         modifier = modifier
             .focusProperties { canFocus = false }
+            .onGloballyPositioned { c ->
+                val b = c.boundsInRoot()
+                val rootW = c.findRootCoordinates().size.width
+                // Measured from the start edge (the left in LTR, the right in RTL).
+                com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue =
+                    (if (pillRtl) rootW - b.left else b.right).roundToInt()
+                com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = b.bottom.roundToInt()
+            }
             .clickable(onClick = onExpand)
             .semantics {
                 role = Role.Button

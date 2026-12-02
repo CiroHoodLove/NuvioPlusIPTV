@@ -710,7 +710,9 @@ internal fun LivePlayerSurface(
     /** Called when this view takes over the picture (the player's watchdog checks it starts). */
     onAttached: () -> Unit = {},
     /** How to treat the stream's pixel-shape flag (fixes 24/7 movies that come out tall). */
-    pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO
+    pictureShape: com.nuvio.tv.livetv.player.PictureShape = com.nuvio.tv.livetv.player.PictureShape.AUTO,
+    /** Rounded corners for the picture (the redesigned mini player); 0 keeps square corners. */
+    cornerRadiusPx: Float = 0f
 ) {
     val layout = if (useSurfaceView) R.layout.live_tv_surface_player_view else R.layout.live_tv_texture_player_view
     var viewRef by remember { mutableStateOf<PlayerView?>(null) }
@@ -730,6 +732,22 @@ internal fun LivePlayerSurface(
                 if (player != null) onAttached()
             }
             view.resizeMode = if (aspectMode != null) AspectRatioFrameLayout.RESIZE_MODE_FIT else resizeMode
+            if (cornerRadiusPx > 0f) {
+                // Clips the video itself (a SurfaceView ignores Compose's clip).
+                if (view.tag != cornerRadiusPx) {
+                    view.tag = cornerRadiusPx
+                    view.outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: android.view.View, outline: android.graphics.Outline) {
+                            outline.setRoundRect(0, 0, v.width, v.height, cornerRadiusPx)
+                        }
+                    }
+                    view.clipToOutline = true
+                }
+            } else if (view.clipToOutline) {
+                view.clipToOutline = false
+                view.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                view.tag = null
+            }
             reshape(view)
         }
     )

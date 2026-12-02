@@ -80,6 +80,10 @@ internal object ModernPrefs {
     /** The full screen info bar style: "fade", "panel" or "full". */
     var fullBar by mutableStateOf("fade")
     var flags by mutableStateOf(true)
+    /** Interface size (accessibility): "compact", "default", "large" or "xlarge". */
+    var size by mutableStateOf("default")
+    /** How much the redesigned Live TV and Sports are enlarged (1 = the design's own size). */
+    val sizeFactor: Float get() = when (size) { "compact" -> 0.9f; "large" -> 1.14f; "xlarge" -> 1.3f; else -> 1f }
 
     val animationsOn: Boolean get() = motion != "off"
     val scaleOn: Boolean get() = motion == "smooth"
@@ -89,6 +93,7 @@ internal object ModernPrefs {
         if (cardGradient != s.modernCardGradient) cardGradient = s.modernCardGradient
         if (fullBar != s.modernFullBar) fullBar = s.modernFullBar
         if (flags != s.modernFlags) flags = s.modernFlags
+        if (size != s.modernSize) size = s.modernSize
     }
 }
 
@@ -106,6 +111,10 @@ internal fun modernOptionLabel(context: Context, value: String): String = when (
     "fade" -> context.getString(R.string.iptv_settings_modern_bar_fade)
     "panel" -> context.getString(R.string.iptv_settings_modern_bar_panel)
     "full" -> context.getString(R.string.iptv_settings_modern_bar_full)
+    "compact" -> context.getString(R.string.iptv_settings_modern_size_compact)
+    "default" -> context.getString(R.string.iptv_settings_modern_size_default)
+    "large" -> context.getString(R.string.iptv_settings_modern_size_large)
+    "xlarge" -> context.getString(R.string.iptv_settings_modern_size_xlarge)
     else -> value
 }
 

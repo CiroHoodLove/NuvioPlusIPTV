@@ -688,6 +688,12 @@ internal fun LiveTvSettingsContent(
                         onClick = { dialog = LiveDialog.NameEditor }
                     )
                     SettingsToggleRow(
+                        context.getString(R.string.iptv_settings_auto_clean_channel_names),
+                        context.getString(R.string.iptv_settings_auto_clean_channel_names_summary),
+                        s.cleanChannelNames,
+                        { update { it.copy(cleanChannelNames = !it.cleanChannelNames) } }
+                    )
+                    SettingsToggleRow(
                         context.getString(R.string.iptv_settings_also_clean_group_names),
                         context.getString(R.string.iptv_settings_take_the_same_words_off_group_names_too),
                         s.cleanGroupNames,
@@ -936,6 +942,12 @@ internal fun LiveTvSettingsContent(
                             subtitle = context.getString(R.string.iptv_settings_modern_motion_summary),
                             value = com.nuvio.tv.livetv.modern.modernOptionLabel(context, s.modernMotion),
                             onClick = { update { it.copy(modernMotion = com.nuvio.tv.livetv.modern.modernNext(it.modernMotion, listOf("smooth", "light", "off"))) } }
+                        )
+                        SettingsActionRow(
+                            title = context.getString(R.string.iptv_settings_modern_size),
+                            subtitle = context.getString(R.string.iptv_settings_modern_size_summary),
+                            value = com.nuvio.tv.livetv.modern.modernOptionLabel(context, s.modernSize),
+                            onClick = { update { it.copy(modernSize = com.nuvio.tv.livetv.modern.modernNext(it.modernSize, listOf("compact", "default", "large", "xlarge"))) } }
                         )
                         SettingsToggleRow(
                             context.getString(R.string.iptv_settings_modern_card_gradient),

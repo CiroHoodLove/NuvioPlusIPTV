@@ -1538,8 +1538,7 @@ private fun PlaybackNavHost(
 
         forkPageComposable(Screen.LiveTv.route) {
             // Modern Interface on: the from-scratch Live TV screens (livetv/mui). "Classic" keeps the original.
-            val modernLive = com.nuvio.tv.livetv.ui.ModernLook.on &&
-                com.nuvio.tv.livetv.sports.SportsWatchLaunch.singleHandoff.value == null
+            val modernLive = com.nuvio.tv.livetv.ui.ModernLook.on
             if (modernLive) {
                 com.nuvio.tv.livetv.mui.MuiLiveTvScreen(
                     onOpenSettings = { navController.navigate(Screen.LiveTvSettings.route) },

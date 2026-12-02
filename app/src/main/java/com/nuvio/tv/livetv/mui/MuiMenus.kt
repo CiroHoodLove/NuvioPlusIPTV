@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.livetv.mui
 
+import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -122,10 +124,10 @@ internal fun MuiMenu(
         delay(40)
         runCatching { first.requestFocus() }
     }
-    val slide = remember { androidx.compose.animation.core.Animatable(if (ModernPrefs.animationsOn) 1f else 0f) }
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { if (slide.value > 0f) slide.animateTo(0f, androidx.compose.animation.core.tween(170)) }
     MuiScale {
-    Box(Modifier.fillMaxSize().background(Mui.Scrim)) {
+    Box(Modifier.fillMaxSize().background(Mui.Scrim).muiTrapSideKeys()) {
         Column(
             Modifier.align(Alignment.CenterEnd).graphicsLayer { translationX = slide.value * size.width }.fillMaxHeight().width(if (wide) 610.dp else 420.dp)
                 .background(Mui.Panel).padding(horizontal = 22.dp, vertical = 30.dp)
@@ -221,7 +223,7 @@ internal fun MuiReorderMenu(
         items = listOf(
             MuiItem(backLabel, hint = if (canBack) null else "Already first", icon = Icons.Filled.ChevronLeft) { if (canBack) onMove(-1) },
             MuiItem(forwardLabel, hint = if (canForward) null else "Already last", icon = Icons.Filled.ChevronRight) { if (canForward) onMove(1) },
-            MuiItem("Done", icon = Icons.Filled.Check) { onClose() },
+            MuiItem(stringResource(R.string.mui_done), icon = Icons.Filled.Check) { onClose() },
         ),
     )
 }
@@ -245,7 +247,7 @@ internal fun MuiTextPrompt(
         runCatching { field.requestFocus() }
     }
     MuiScale {
-    Box(Modifier.fillMaxSize().background(Mui.Scrim), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Mui.Scrim).muiTrapSideKeys(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.width(520.dp).clip(RoundedCornerShape(22.dp)).background(Mui.Panel).padding(28.dp)
                 .focusProperties { exit = { FocusRequester.Cancel } }
@@ -273,7 +275,7 @@ internal fun MuiTextPrompt(
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MuiPill("OK", selected = true, onClick = { onDone(text) })
-                MuiPill("Cancel", selected = false, onClick = onClose)
+                MuiPill(stringResource(R.string.mui_cancel), selected = false, onClick = onClose)
             }
         }
     }
@@ -328,39 +330,39 @@ internal fun MuiChannelOptions(
                             vm.toggleReminder(channel, upcoming); onClose()
                         })
                     }
-                    add(MuiItem("Add to Multiview", icon = Icons.Filled.GridView) {
+                    add(MuiItem(stringResource(R.string.mui_add_to_multiview), icon = Icons.Filled.GridView) {
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); onClose()
                     })
-                    add(MuiItem("Record", icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
+                    add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
                     if (vm.canWatchFromStart(channel)) {
                         add(MuiItem(vm.restartLabel(channel), icon = Icons.Filled.Replay) {
                             if (vm.watchFromStart(channel)) { onClose(); onWatchFull() } else LiveTvNotice.show("This channel can't replay that")
                         })
                     }
-                    add(MuiItem("Hide channel", icon = Icons.Filled.VisibilityOff) { vm.hideChannel(channel); onClose() })
+                    add(MuiItem(stringResource(R.string.mui_hide_channel), icon = Icons.Filled.VisibilityOff) { vm.hideChannel(channel); onClose() })
                     // Both stay in the list (so the cursor never jumps); at an end the move just does nothing.
-                    if (canMove) add(MuiItem("Move channel up", hint = if (index > 0) "Position ${index + 1} of ${channels.size}" else "Already first", icon = Icons.Filled.ArrowUpward) { move(-1) })
-                    if (canMove) add(MuiItem("Move channel down", hint = if (index < channels.size - 1) "Position ${index + 1} of ${channels.size}" else "Already last", icon = Icons.Filled.ArrowDownward) { move(1) })
-                    add(MuiItem("Rename", icon = Icons.Filled.Edit) { sheet = ChannelSheet.RENAME })
-                    add(MuiItem("Assign EPG", hint = "Pick the guide for this channel", icon = Icons.Filled.DateRange) { sheet = ChannelSheet.EPG })
-                    add(MuiItem("Change logo", icon = Icons.Filled.Image) { sheet = ChannelSheet.LOGO })
-                    add(MuiItem("Change channel number", icon = Icons.Filled.Tag) { sheet = ChannelSheet.NUMBER })
-                    add(MuiItem("Reset EPG", hint = "Back to the automatic match", icon = Icons.Filled.Refresh) { vm.resetChannelEpg(channel); vm.commitEpgChanges(); onClose() })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_up), hint = if (index > 0) "Position ${index + 1} of ${channels.size}" else "Already first", icon = Icons.Filled.ArrowUpward) { move(-1) })
+                    if (canMove) add(MuiItem(stringResource(R.string.mui_move_channel_down), hint = if (index < channels.size - 1) "Position ${index + 1} of ${channels.size}" else "Already last", icon = Icons.Filled.ArrowDownward) { move(1) })
+                    add(MuiItem(stringResource(R.string.mui_rename), icon = Icons.Filled.Edit) { sheet = ChannelSheet.RENAME })
+                    add(MuiItem(stringResource(R.string.mui_assign_epg), hint = stringResource(R.string.mui_pick_the_guide_for_this_channel), icon = Icons.Filled.DateRange) { sheet = ChannelSheet.EPG })
+                    add(MuiItem(stringResource(R.string.mui_change_logo), icon = Icons.Filled.Image) { sheet = ChannelSheet.LOGO })
+                    add(MuiItem(stringResource(R.string.mui_change_channel_number), icon = Icons.Filled.Tag) { sheet = ChannelSheet.NUMBER })
+                    add(MuiItem(stringResource(R.string.mui_reset_epg), hint = stringResource(R.string.mui_back_to_the_automatic_match), icon = Icons.Filled.Refresh) { vm.resetChannelEpg(channel); vm.commitEpgChanges(); onClose() })
                 },
             )
         }
         ChannelSheet.RENAME -> MuiTextPrompt(
-            title = "Rename channel",
+            title = stringResource(R.string.mui_rename_channel),
             initial = channel.name,
-            hint = "Empty puts the original name back",
+            hint = stringResource(R.string.mui_empty_puts_the_original_name_back),
             onDone = { vm.renameChannel(channel, it.trim().ifBlank { null }); onClose() },
             onClose = { sheet = ChannelSheet.MENU },
         )
         ChannelSheet.NUMBER -> MuiTextPrompt(
-            title = "Channel number",
+            title = stringResource(R.string.mui_channel_number),
             initial = channel.number.toString(),
             numeric = true,
-            hint = "Empty puts the playlist's number back",
+            hint = stringResource(R.string.mui_empty_puts_the_playlist_s_number_back),
             onDone = { vm.setChannelNumber(channel, it.trim().toIntOrNull()); onClose() },
             onClose = { sheet = ChannelSheet.MENU },
         )
@@ -381,12 +383,12 @@ private fun MuiLogoPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () 
         return
     }
     MuiMenu(
-        title = "Change logo",
+        title = stringResource(R.string.mui_change_logo),
         subtitle = channel.name,
         onClose = onBack,
         wide = true,
         items = buildList {
-            if (vm.hasPickedLogo(channel)) add(MuiItem("Use the original logo") { vm.setChannelLogo(channel, null); onDone() })
+            if (vm.hasPickedLogo(channel)) add(MuiItem(stringResource(R.string.mui_use_the_original_logo)) { vm.setChannelLogo(channel, null); onDone() })
             list.take(60).forEach { c -> add(MuiItem(c.name, hint = c.from, logo = c.url) { vm.setChannelLogo(channel, c.url); onDone() }) }
         },
     )
@@ -409,7 +411,7 @@ private fun MuiEpgPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -
     val src = sources.firstOrNull { it.sourceId == source }
     if (src == null) {
         MuiMenu(
-            title = "Assign EPG",
+            title = stringResource(R.string.mui_assign_epg),
             subtitle = if (sources.isEmpty()) "Loading guides…" else "Pick a guide",
             onClose = onBack,
             items = sources.map { s -> MuiItem(s.name, hint = "${s.label} · ${s.channels.size} channels") { source = s.sourceId } },
@@ -426,7 +428,7 @@ private fun MuiEpgPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -
         onClose = { source = null },
         wide = true,
         items = buildList {
-            add(MuiItem("Search…", hint = "Change the words") { asking = true })
+            add(MuiItem(stringResource(R.string.mui_search), hint = stringResource(R.string.mui_change_the_words)) { asking = true })
             matches.forEach { e -> add(MuiItem(e.displayName, hint = e.id, logo = e.icon) { vm.setChannelEpg(channel, src.sourceId, e.id); onDone() }) }
         },
     )
@@ -442,9 +444,9 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
     var sheet by remember { mutableStateOf(GroupSheet.MENU) }
     if (sheet == GroupSheet.RENAME) {
         MuiTextPrompt(
-            title = "Rename category",
+            title = stringResource(R.string.mui_rename_category),
             initial = group.title,
-            hint = "Empty puts the original name back",
+            hint = stringResource(R.string.mui_empty_puts_the_original_name_back),
             onDone = { vm.renameGroup(group.id, it.trim().ifBlank { null }); onClose() },
             onClose = { sheet = GroupSheet.MENU },
         )
@@ -453,18 +455,18 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
     val fav = vm.isGroupFavorite(group.id)
     MuiMenu(
         title = group.title,
-        subtitle = "Category options",
+        subtitle = stringResource(R.string.mui_category_options),
         onClose = onClose,
         items = buildList {
             if (!group.special) {
                 add(MuiItem(if (fav) "Remove from favorite categories" else "Add to favorite categories", icon = Icons.Filled.Star) { vm.setGroupFavorite(group.id, !fav); onClose() })
-                add(MuiItem("Rename category", icon = Icons.Filled.Edit) { sheet = GroupSheet.RENAME })
+                add(MuiItem(stringResource(R.string.mui_rename_category), icon = Icons.Filled.Edit) { sheet = GroupSheet.RENAME })
                 if (vm.parentalEnabled()) {
                     val locked = vm.isGroupLockSet(group.id)
                     add(MuiItem(if (locked) "Unlock category" else "Lock category", icon = if (locked) Icons.Filled.LockOpen else Icons.Filled.Lock) { vm.setGroupLocked(group.id, !locked); onClose() })
                 }
             }
-            add(MuiItem("Hide category", danger = true, icon = Icons.Filled.VisibilityOff) { vm.hideGroup(group.id); onClose() })
+            add(MuiItem(stringResource(R.string.mui_hide_category), danger = true, icon = Icons.Filled.VisibilityOff) { vm.hideGroup(group.id); onClose() })
         },
     )
 }

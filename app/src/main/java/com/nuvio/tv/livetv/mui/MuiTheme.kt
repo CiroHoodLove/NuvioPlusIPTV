@@ -12,6 +12,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -23,6 +26,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -63,7 +67,13 @@ internal fun MuiTheme(content: @Composable () -> Unit) {
     val accent = c.Secondary
     val onAccent = c.OnSecondary
     remember(amoled, deep, accent, onAccent) { Mui.sync(amoled, deep, accent, onAccent) }
-    content()
+    // The app's own font (Settings > Appearance > Fonts): every Text in the redesigned screens and their
+    // menus inherits it, instead of the platform default.
+    val family = androidx.tv.material3.MaterialTheme.typography.bodyMedium.fontFamily
+    androidx.compose.material3.ProvideTextStyle(
+        androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontFamily = family)),
+        content,
+    )
 }
 
 // ------------------------------------------------------------------ sound
@@ -105,23 +115,29 @@ internal fun Modifier.muiKeySound(): Modifier = this.onPreviewKeyEvent { e ->
 
 // ------------------------------------------------------------------ playing bars
 
-/** Three rounded bars that move while a channel plays (still when Motion is Off). Drawn only, nothing recomposes. */
+/**
+ * Three rounded bars that move while a channel plays. They are driven by the frame clock and a sine
+ * wave (not by the animation system), so they keep moving in every Motion setting, after coming back
+ * from full screen, and when the system's animation scale is lowered. The clock is only read while
+ * drawing, so a frame redraws this tiny canvas and recomposes nothing.
+ */
 @Composable
 internal fun MuiPlayingBars(modifier: Modifier = Modifier, color: Color = Mui.Text, size: Dp = 24.dp) {
-    if (!ModernPrefs.animationsOn) {
-        BarsCanvas(modifier, color, size, 0.55f, 1f, 0.75f)
-        return
+    var clock by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameNanos { clock = it }
     }
-    val t = rememberInfiniteTransition(label = "playingBars")
-    val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse), label = "a")
-    val b by t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(640, easing = LinearEasing), RepeatMode.Reverse), label = "b")
-    val c by t.animateFloat(0.45f, 0.95f, infiniteRepeatable(tween(560, easing = LinearEasing), RepeatMode.Reverse), label = "c")
-    Canvas(modifier.size(size)) { drawBars(color, a, b, c) }
-}
-
-@Composable
-private fun BarsCanvas(modifier: Modifier, color: Color, size: Dp, a: Float, b: Float, c: Float) {
-    Canvas(modifier.size(size)) { drawBars(color, a, b, c) }
+    Canvas(modifier.size(size)) {
+        val t = clock / 1_000_000_000f
+        val tau = (2.0 * Math.PI).toFloat()
+        // Three periods that do not line up, so the bars never move in step.
+        drawBars(
+            color,
+            0.62f + 0.38f * kotlin.math.sin(t * tau / 0.90f),
+            0.58f + 0.42f * kotlin.math.sin(t * tau / 1.25f + 1.7f),
+            0.60f + 0.40f * kotlin.math.sin(t * tau / 1.05f + 3.4f),
+        )
+    }
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Color, a: Float, b: Float, c: Float) {
@@ -139,9 +155,178 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Col
 
 // ------------------------------------------------------------------ league marks and colours
 
-/** A league or team logo drawn in one colour (white on the cards), at the size it is shown. */
+/**
+ * A league logo reduced to its symbol, as a white silhouette. League logos often come with a wordmark
+ * (the symbol with the league's name written under or beside it) or as a solid coloured square; tinting
+ * those white leaves the text, or a plain white block. This reads a small copy of the image, finds the
+ * parts that belong to the symbol, drops separate words, and keeps only that, once per logo.
+ */
+internal object MuiMarks {
+    /** Not a usable symbol (a filled block, or nothing): show the league's short name instead. */
+    private val REJECT: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
+    private val cache = android.util.LruCache<String, Bitmap>(120)
+
+    fun peek(url: String): Bitmap? = cache.get(url)
+    fun isRejected(b: Bitmap?): Boolean = b === REJECT
+
+    /** The silhouette, [REJECT] when there is no symbol to show, or null when the image could not be read (yet). */
+    suspend fun symbol(url: String): Bitmap? {
+        cache.get(url)?.let { return it }
+        val out = withContext(Dispatchers.Default) { runCatching { compute(url) }.getOrNull() } ?: return null
+        cache.put(url, out)
+        return out
+    }
+
+    private fun fetch(url: String): Bitmap? {
+        val address = SportsImages.sized(url, 192) ?: url
+        val bytes = ForkHttp.base.newCall(Request.Builder().url(address).build()).execute().use { r ->
+            if (!r.isSuccessful) return null
+            val body = r.body ?: return null
+            if (body.contentLength() > 1_500_000L) return null
+            body.bytes()
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }
+
+    private fun compute(url: String): Bitmap? {
+        val full = fetch(url) ?: return null
+        val longest = maxOf(full.width, full.height).coerceAtLeast(1)
+        val bmp = if (longest > 128) {
+            val k = 128f / longest
+            Bitmap.createScaledBitmap(full, (full.width * k).toInt().coerceAtLeast(1), (full.height * k).toInt().coerceAtLeast(1), true)
+        } else full
+        val w = bmp.width
+        val h = bmp.height
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, 0, 0, w, h)
+
+        // 1. A 0..255 "ink" value per pixel: the alpha when the logo is transparent, otherwise how far
+        //    the pixel is from the background colour (the colour of the corners).
+        var seeThrough = 0
+        for (p in px) if (((p ushr 24) and 0xFF) < 200) seeThrough++
+        val ink = IntArray(w * h)
+        if (seeThrough > px.size / 50) {
+            for (i in px.indices) ink[i] = (px[i] ushr 24) and 0xFF
+        } else {
+            val corners = intArrayOf(px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1])
+            val bg = corners.sortedBy { c -> ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF) }[1]
+            val br = (bg shr 16) and 0xFF
+            val bgc = (bg shr 8) and 0xFF
+            val bb = bg and 0xFF
+            for (i in px.indices) {
+                val p = px[i]
+                val d = kotlin.math.abs(((p shr 16) and 0xFF) - br) + kotlin.math.abs(((p shr 8) and 0xFF) - bgc) + kotlin.math.abs((p and 0xFF) - bb)
+                ink[i] = ((d - 45) * 255 / 120).coerceIn(0, 255)
+            }
+        }
+
+        // 2. Separate pieces (4-connected, at ink >= 100), biggest first.
+        val label = IntArray(w * h)
+        val areas = ArrayList<Int>()
+        val minX = ArrayList<Int>(); val maxX = ArrayList<Int>(); val minY = ArrayList<Int>(); val maxY = ArrayList<Int>()
+        val stack = IntArray(w * h)
+        for (start in ink.indices) {
+            if (ink[start] < 100 || label[start] != 0) continue
+            val id = areas.size + 1
+            var sp = 0
+            stack[sp++] = start
+            label[start] = id
+            var area = 0
+            var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
+            while (sp > 0) {
+                val cur = stack[--sp]
+                area++
+                val cx = cur % w
+                val cy = cur / w
+                if (cx < x0) x0 = cx; if (cx > x1) x1 = cx; if (cy < y0) y0 = cy; if (cy > y1) y1 = cy
+                if (cx > 0 && ink[cur - 1] >= 100 && label[cur - 1] == 0) { label[cur - 1] = id; stack[sp++] = cur - 1 }
+                if (cx < w - 1 && ink[cur + 1] >= 100 && label[cur + 1] == 0) { label[cur + 1] = id; stack[sp++] = cur + 1 }
+                if (cy > 0 && ink[cur - w] >= 100 && label[cur - w] == 0) { label[cur - w] = id; stack[sp++] = cur - w }
+                if (cy < h - 1 && ink[cur + w] >= 100 && label[cur + w] == 0) { label[cur + w] = id; stack[sp++] = cur + w }
+            }
+            areas += area; minX += x0; maxX += x1; minY += y0; maxY += y1
+        }
+        if (areas.isEmpty()) return REJECT
+        // A filled block (no contrast between the shape and its surroundings) is not a symbol.
+        val inkTotal = areas.sum()
+        if (inkTotal > w * h * 0.92f) return REJECT
+
+        // 3. Keep the biggest piece, pieces of similar size (the letters of a word-only logo), and anything
+        //    that sits inside the biggest piece's box (parts of the emblem). Smaller pieces outside it
+        //    (the league name under or beside the symbol) are dropped.
+        var main = 0
+        for (i in areas.indices) if (areas[i] > areas[main]) main = i
+        val keep = BooleanArray(areas.size)
+        for (i in areas.indices) {
+            val inside = minX[i] >= minX[main] && maxX[i] <= maxX[main] && minY[i] >= minY[main] && maxY[i] <= maxY[main]
+            keep[i] = i == main || inside || areas[i] >= areas[main] * 0.30f
+        }
+        var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
+        for (i in areas.indices) if (keep[i]) {
+            if (minX[i] < x0) x0 = minX[i]; if (maxX[i] > x1) x1 = maxX[i]
+            if (minY[i] < y0) y0 = minY[i]; if (maxY[i] > y1) y1 = maxY[i]
+        }
+        val cw = x1 - x0 + 1
+        val ch = y1 - y0 + 1
+        if (cw < 3 || ch < 3) return REJECT
+        // 4. White pixels with the ink as their alpha, cropped to the symbol with a pixel of air around it.
+        val out = IntArray(cw * ch)
+        for (y in 0 until ch) for (x in 0 until cw) {
+            val i = (y + y0) * w + (x + x0)
+            val l = label[i]
+            val a = if (l != 0 && keep[l - 1]) ink[i] else if (l == 0 && ink[i] > 0 && keepNear(label, keep, w, h, x + x0, y + y0)) ink[i] else 0
+            out[y * cw + x] = (a shl 24) or 0x00FFFFFF
+        }
+        return Bitmap.createBitmap(out, cw, ch, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Soft edge pixels (below the piece threshold) next to a kept piece keep their anti-aliasing. */
+    private fun keepNear(label: IntArray, keep: BooleanArray, w: Int, h: Int, x: Int, y: Int): Boolean {
+        for (dy in -1..1) for (dx in -1..1) {
+            val nx = x + dx
+            val ny = y + dy
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+            val l = label[ny * w + nx]
+            if (l != 0 && keep[l - 1]) return true
+        }
+        return false
+    }
+}
+
+/**
+ * A league logo drawn as a white symbol: the logo's emblem only (no wordmark), whatever shape the
+ * image comes in. If the image has no usable emblem the league's short name is shown instead.
+ * [symbolOnly] = false keeps the old behaviour (the whole image in one colour), used for team crests.
+ */
 @Composable
-internal fun MuiLeagueMark(url: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = Color.White) {
+internal fun MuiLeagueMark(
+    url: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    tint: Color? = Color.White,
+    symbolOnly: Boolean = true,
+    fallbackText: String? = null,
+) {
+    if (symbolOnly) {
+        val mark by produceState<Bitmap?>(MuiMarks.peek(url), url) {
+            if (value == null) value = MuiMarks.symbol(url)
+        }
+        val b = mark
+        when {
+            b != null && !MuiMarks.isRejected(b) -> androidx.compose.foundation.Image(
+                bitmap = b.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                colorFilter = if (tint != null) ColorFilter.tint(tint) else null,
+                modifier = modifier.size(size),
+            )
+            b != null && fallbackText != null -> androidx.compose.foundation.layout.Box(modifier.size(size), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                MuiText(fallbackText.take(4), size = (size.value * 0.42f).toInt().coerceAtLeast(10), weight = androidx.compose.ui.text.font.FontWeight.Black)
+            }
+            else -> androidx.compose.foundation.layout.Spacer(modifier.size(size))
+        }
+        return
+    }
     val px = with(LocalDensity.current) { size.roundToPx() }
     val small = remember(url, px) { SportsImages.sized(url, px) }
     var failed by remember(url) { mutableStateOf(false) }

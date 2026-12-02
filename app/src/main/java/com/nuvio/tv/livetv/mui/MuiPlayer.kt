@@ -1,5 +1,7 @@
 package com.nuvio.tv.livetv.mui
 
+import androidx.compose.ui.res.stringResource
+import com.nuvio.tv.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -192,8 +194,8 @@ internal fun MuiPlayer(
         }
         if (pb.error != null && !pb.isBuffering) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                MuiText("This channel isn't playing", size = 22, weight = FontWeight.Bold)
-                MuiText("Press Up or Down for another channel", size = 15, color = Mui.Dim)
+                MuiText(stringResource(R.string.mui_this_channel_isn_t_playing), size = 22, weight = FontWeight.Bold)
+                MuiText(stringResource(R.string.mui_press_up_or_down_for_another_channel), size = 15, color = Mui.Dim)
             }
         }
 
@@ -237,7 +239,7 @@ internal fun MuiPlayer(
             MuiPanel.CHANNELS -> {
                 val list = remember(channel?.key) { vm.zapList().take(400) }
                 MuiMenu(
-                    title = "Channels",
+                    title = stringResource(R.string.mui_channels),
                     subtitle = "${list.size} channels",
                     onClose = { panel = MuiPanel.NONE },
                     wide = true,
@@ -253,8 +255,8 @@ internal fun MuiPlayer(
             MuiPanel.AUDIO -> {
                 val tracks = remember { vm.playback.audioTracks() }
                 MuiMenu(
-                    title = "Languages",
-                    subtitle = "Audio tracks",
+                    title = stringResource(R.string.mui_languages),
+                    subtitle = stringResource(R.string.mui_audio_tracks),
                     onClose = { panel = MuiPanel.NONE },
                     items = tracks.map { t ->
                         MuiItem(t.label, hint = t.language, selected = t.selected) {
