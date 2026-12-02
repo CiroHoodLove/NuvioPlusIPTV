@@ -55,7 +55,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -154,29 +156,30 @@ internal fun MuiPlayer(
         if (barVisible) { barVisible = false; option = -1 } else onExit()
     }
 
+    val keyRepeat = remember { MuiKeyRepeat() }
     Box(
         Modifier.fillMaxSize()
             .focusRequester(root)
             .onPreviewKeyEvent { e ->
                 if (panel != MuiPanel.NONE) return@onPreviewKeyEvent false
-                val code = e.nativeKeyEvent.keyCode
+                val code = e.key
                 val handled = code in HANDLED_KEYS
                 if (!handled) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp) { keyRepeat.up(code); return@onPreviewKeyEvent true }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
-                val repeat = e.nativeKeyEvent.repeatCount > 0
+                val repeat = keyRepeat.isRepeat(code)
                 when (code) {
-                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_CHANNEL_UP -> { zap(-1); barTick++ }
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> { zap(1); barTick++ }
-                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    Key.DirectionUp, Key.ChannelUp -> { zap(-1); barTick++ }
+                    Key.DirectionDown, Key.ChannelDown -> { zap(1); barTick++ }
+                    Key.DirectionLeft -> {
                         option = if (!barVisible || option < 0) 0 else (option - 1).coerceAtLeast(0)
                         barTick++
                     }
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    Key.DirectionRight -> {
                         option = if (!barVisible || option < 0) 0 else (option + 1).coerceAtMost(actions.size - 1)
                         barTick++
                     }
-                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
-                    android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> vm.playback.togglePause()
+                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> vm.playback.togglePause()
                     else -> if (!repeat) { // OK
                         when {
                             barVisible && option >= 0 -> actions[option].run()
@@ -270,12 +273,11 @@ internal fun MuiPlayer(
     }
 }
 
-private val HANDLED_KEYS = setOf(
-    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
-    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
-    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
-    android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_CHANNEL_DOWN,
-    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE,
+private val HANDLED_KEYS: Set<Key> = setOf(
+    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter,
+    Key.ChannelUp, Key.ChannelDown,
+    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause,
 )
 
 @Composable

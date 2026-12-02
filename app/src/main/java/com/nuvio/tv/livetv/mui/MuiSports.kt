@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,7 +70,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Star
+import com.nuvio.tv.livetv.sports.EventArt
 import com.nuvio.tv.livetv.sports.SportsFeeds
+import com.nuvio.tv.livetv.sports.SportsPosters
 import com.nuvio.tv.livetv.sports.SportsRows
 import com.nuvio.tv.livetv.sports.SportsLogoImage
 import androidx.compose.runtime.DisposableEffect
@@ -89,6 +92,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -722,18 +726,37 @@ internal fun MuiMatchCard(
         else -> startLabel(ev, use24h)
     }
     val sub = listOfNotNull(time, channelName).joinToString(" · ")
+    // A real poster or fanart from TheSportsDB for events that have no crests to draw; until it is known (or when there is none) the drawn card stays.
+    val art = rememberEventArt(ev, league)
+    val cardImage = art?.cardImage
+    var imageOk by remember(cardImage) { mutableStateOf(true) }
+    val showImage = cardImage != null && imageOk
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         MuiFocusBox(Modifier.fillMaxWidth().height(CARD_H), shape = RoundedCornerShape(22.dp), scale = 1f, glow = true, onClick = onClick) { focused ->
             Box(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Mui.Raised).sportsGradient(c1, c2)
             ) {
-                if (focused && ModernPrefs.cardGradient && ModernPrefs.scaleOn) MeshGlow(c1, c2)
+                if (showImage && cardImage != null) {
+                    val ctx = LocalContext.current
+                    AsyncImage(
+                        model = remember(cardImage) { artRequest(ctx, cardImage, 640, 360) },
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        // A tall poster is cropped from the top, where its title usually is.
+                        alignment = if (cardImage == art?.poster) Alignment.TopCenter else Alignment.Center,
+                        modifier = Modifier.fillMaxSize(),
+                        onError = { imageOk = false },
+                    )
+                    // A soft shade at the top keeps the LIVE tag and the league mark readable on any picture.
+                    Box(Modifier.fillMaxWidth().height(58.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))))
+                } else if (focused && ModernPrefs.cardGradient && ModernPrefs.scaleOn) MeshGlow(c1, c2)
                 if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(12.dp))
                 if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp))
                 // The league mark: white, symbol only, centred at the top.
                 if (logo != null) MuiLeagueMark(logo, 26.dp, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), fallbackText = league?.short)
                 else if (league != null) MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
-                if (two) {
+                if (showImage) Unit
+                else if (two) {
                     Row(Modifier.fillMaxSize().padding(top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[0].team, 78.dp) }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[1].team, 78.dp) }
@@ -748,6 +771,63 @@ internal fun MuiMatchCard(
         }
         MuiText(caption, size = 19, weight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp), maxLines = 1)
         MuiText(sub, size = 15, color = Mui.Dim, modifier = Modifier.padding(top = 2.dp), maxLines = 1)
+    }
+}
+
+private fun artRequest(ctx: android.content.Context, url: String, width: Int, height: Int) =
+    coil3.request.ImageRequest.Builder(ctx).data(url).size(width = width, height = height).build()
+
+/**
+ * The TheSportsDB poster and fanart for an event that gets one (UFC, tennis, golf, racing, shows), or null.
+ * Starts from what is already cached, so a card seen before draws its picture at once.
+ */
+@Composable
+private fun rememberEventArt(ev: SportsEvent, league: League?): EventArt? {
+    val ctx = LocalContext.current
+    val art by produceState<EventArt?>(
+        if (SportsPosters.wants(ev, league)) SportsPosters.peek(ev) else null,
+        ev.leagueId, ev.id,
+    ) {
+        if (SportsPosters.wants(ev, league)) SportsPosters.artFor(ctx, ev, league)?.let { value = it }
+    }
+    return art
+}
+
+/** The drawer's picture for an event with no crests: the fanart across the top, the poster as an inset when both exist. */
+@Composable
+private fun EventHero(art: EventArt?) {
+    val back = art?.backdrop
+    val poster = art?.poster
+    var backOk by remember(back) { mutableStateOf(true) }
+    var posterOk by remember(poster) { mutableStateOf(true) }
+    val showBack = back != null && backOk
+    val showPoster = poster != null && posterOk && poster != back
+    if (!showBack && !showPoster) return
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxWidth().height(176.dp).clip(RoundedCornerShape(22.dp)).background(Mui.Raised)) {
+        if (showBack && back != null) {
+            AsyncImage(
+                model = remember(back) { artRequest(ctx, back, 1000, 400) },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onError = { backOk = false },
+            )
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
+        }
+        if (showPoster && poster != null) {
+            AsyncImage(
+                model = remember(poster) { artRequest(ctx, poster, 300, 450) },
+                contentDescription = null,
+                contentScale = if (showBack) ContentScale.Crop else ContentScale.Fit,
+                modifier = if (showBack) {
+                    Modifier.align(Alignment.CenterStart).padding(12.dp).fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp))
+                } else {
+                    Modifier.align(Alignment.Center).fillMaxHeight().padding(8.dp)
+                },
+                onError = { posterOk = false },
+            )
+        }
     }
 }
 
@@ -826,6 +906,7 @@ private fun MuiMatchDrawer(
     val replays = (vod[ev.id].orEmpty() + vids[ev.id].orEmpty())
     val best = live.firstOrNull()
     val reminded = follows.reminders.any { it.eventId == ev.id }
+    val art = rememberEventArt(ev, league)
     val st by produceState<Standings?>(null, league?.id) { value = league?.let { runCatching { vm.repo.standings(it.id) }.getOrNull() } }
     val tableLine = remember(st, ev.id) {
         val t = st
@@ -881,7 +962,7 @@ private fun MuiMatchDrawer(
                             MuiTeamLogo(sides[1].team, 70.dp)
                         }
                     }
-                }
+                } else EventHero(art)
             }
             item {
                 Column(Modifier.padding(top = 6.dp)) {

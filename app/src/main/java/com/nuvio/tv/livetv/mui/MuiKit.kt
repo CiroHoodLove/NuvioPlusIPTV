@@ -56,7 +56,9 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -202,8 +204,37 @@ internal fun Modifier.muiNavPillInset(enabled: Boolean, startEdge: Dp, gap: Dp =
  * otherwise reach the app's navigation menu and open it (leaving the menu behind it unusable).
  */
 internal fun Modifier.muiTrapSideKeys(): Modifier = this.onKeyEvent { e ->
-    val k = e.nativeKeyEvent.keyCode
-    k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+    e.key == Key.DirectionLeft || e.key == Key.DirectionRight
+}
+
+/**
+ * Tells a fresh key press from the repeats of a key that is being held, using only what Compose's
+ * KeyEvent offers (the key and its type). A KeyDown for the key that is already down, arriving
+ * within [WINDOW_MS] of the previous one, is a repeat; a KeyUp clears it. The time window keeps a
+ * KeyUp that went to another view from turning the next real press into a "repeat".
+ */
+internal class MuiKeyRepeat {
+    private var downKey: Key? = null
+    private var lastDownAt = 0L
+
+    /** Call for every KeyDown. True when this one is a repeat of the held key. */
+    fun isRepeat(key: Key): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        val repeat = downKey == key && now - lastDownAt < WINDOW_MS
+        downKey = key
+        lastDownAt = now
+        return repeat
+    }
+
+    /** Call for every KeyUp. */
+    fun up(key: Key) {
+        if (downKey == key) downKey = null
+    }
+
+    private companion object {
+        // Android waits about 500 ms before the first repeat, then repeats every ~50 ms.
+        const val WINDOW_MS = 700L
+    }
 }
 
 /**
@@ -214,14 +245,19 @@ internal fun Modifier.muiTrapSideKeys(): Modifier = this.onKeyEvent { e ->
 @Composable
 internal fun Modifier.muiHoldLeftStopsAtEdge(): Modifier {
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    val rep = remember { MuiKeyRepeat() }
     return this.onKeyEvent { e ->
-        val k = e.nativeKeyEvent.keyCode
-        val left = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT
-        val right = k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-        if ((left || right) && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0) {
-            fm.moveFocus(if (left) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)
-            true
-        } else false
+        val left = e.key == Key.DirectionLeft
+        val right = e.key == Key.DirectionRight
+        if (!left && !right) return@onKeyEvent false
+        when (e.type) {
+            KeyEventType.KeyUp -> { rep.up(e.key); false }
+            KeyEventType.KeyDown -> if (rep.isRepeat(e.key)) {
+                fm.moveFocus(if (left) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)
+                true
+            } else false
+            else -> false
+        }
     }
 }
 
@@ -282,6 +318,7 @@ internal fun MuiFocusBox(
     val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(80, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "muiFocus")
     val scope = rememberCoroutineScope()
     val press = remember { PressState() }
+    val rep = remember { MuiKeyRepeat() }
     val click by rememberUpdatedState(onClick)
     val long by rememberUpdatedState(onLong)
     val focusChange by rememberUpdatedState(onFocusChange)
@@ -314,14 +351,11 @@ internal fun MuiFocusBox(
                 }
             }
             .onKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                val ok = code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
-                    code == android.view.KeyEvent.KEYCODE_ENTER ||
-                    code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 if (!ok || (click == null && long == null)) return@onKeyEvent false
                 when (e.type) {
                     KeyEventType.KeyDown -> {
-                        if (e.nativeKeyEvent.repeatCount == 0) {
+                        if (!rep.isRepeat(e.key)) {
                             press.down = true
                             press.fired = false
                             press.job?.cancel()
@@ -338,6 +372,7 @@ internal fun MuiFocusBox(
                         true
                     }
                     KeyEventType.KeyUp -> {
+                        rep.up(e.key)
                         val was = press.down
                         press.down = false
                         press.job?.cancel()

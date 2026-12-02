@@ -5,9 +5,9 @@ import android.graphics.BitmapFactory
 import android.view.SoundEffectConstants
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -28,7 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -80,11 +82,11 @@ internal fun MuiTheme(content: @Composable () -> Unit) {
 
 /** Remembers the last D-pad key so the focus that follows it can click in the right direction. */
 internal object MuiSound {
-    @Volatile private var code = 0
+    @Volatile private var code: Key? = null
     @Volatile private var at = 0L
 
-    fun note(keyCode: Int) {
-        code = keyCode
+    fun note(key: Key) {
+        code = key
         at = System.currentTimeMillis()
     }
 
@@ -93,10 +95,10 @@ internal object MuiSound {
         if (System.currentTimeMillis() - at > 400L) return null
         at = 0L
         return when (code) {
-            android.view.KeyEvent.KEYCODE_DPAD_UP -> SoundEffectConstants.NAVIGATION_UP
-            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> SoundEffectConstants.NAVIGATION_DOWN
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> SoundEffectConstants.NAVIGATION_LEFT
-            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> SoundEffectConstants.NAVIGATION_RIGHT
+            Key.DirectionUp -> SoundEffectConstants.NAVIGATION_UP
+            Key.DirectionDown -> SoundEffectConstants.NAVIGATION_DOWN
+            Key.DirectionLeft -> SoundEffectConstants.NAVIGATION_LEFT
+            Key.DirectionRight -> SoundEffectConstants.NAVIGATION_RIGHT
             else -> null
         }
     }
@@ -105,10 +107,10 @@ internal object MuiSound {
 /** Put on a screen's root: notes the D-pad keys that move the focus (it never consumes them). */
 internal fun Modifier.muiKeySound(): Modifier = this.onPreviewKeyEvent { e ->
     if (e.type == KeyEventType.KeyDown) {
-        val k = e.nativeKeyEvent.keyCode
-        if (k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
-            k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
-        ) MuiSound.note(k)
+        val k = e.key
+        if (k == Key.DirectionUp || k == Key.DirectionDown || k == Key.DirectionLeft || k == Key.DirectionRight) {
+            MuiSound.note(k)
+        }
     }
     false
 }
