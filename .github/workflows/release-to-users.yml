@@ -95,6 +95,7 @@ jobs:
           NUVIO_BACKEND_URL: ${{ secrets.NUVIO_BACKEND_URL }}
           NUVIO_BACKEND_KEY: ${{ secrets.NUVIO_BACKEND_KEY }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          THESPORTSDB_API_KEY: ${{ secrets.THESPORTSDB_API_KEY }}
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
@@ -130,6 +131,7 @@ jobs:
             esac
           fi
           add TMDB_API_KEY "$TMDB_API_KEY"
+          add THESPORTSDB_API_KEY "$THESPORTSDB_API_KEY"
           add TRAKT_CLIENT_ID "$TRAKT_CLIENT_ID"
           add TRAKT_CLIENT_SECRET "$TRAKT_CLIENT_SECRET"
           add SIMKL_CLIENT_ID "$SIMKL_CLIENT_ID"
