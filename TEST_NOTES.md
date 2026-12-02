@@ -8,13 +8,17 @@ headings as changes land on dev. Typing in the box uses the box instead and leav
 -->
 
 ## Live TV
-- Guide display menu (the guide's gear): Up, Down, Left and Right move the highlight again, and Left at the edge still doesn't open Nuvio's menu
-- DNS setting (Cloudflare/Google) now also applies when playing channels, Multiview, catch-up, rewind and recordings, not only to loading playlists and guides
-- "Keep Lists Open When Changing Channel" now also keeps the Backups lists and the Multiview channel picker open while you switch, and the switch shows even when overlay mode is off
+- Pause on streaming (HLS) channels: if the channel stops sending video while you're paused, it now stops trying after about 30 s (a minute and a half on portal channels), and when play reaches the end of what was saved it goes back to live with a message, instead of sitting there loading forever
+- Pause on streaming (HLS) channels saves the quality you were watching instead of always the top one, so it keeps up on slower internet
+- Rewinding all the way back to the oldest part of the pause buffer no longer stutters or stops as old parts are cleared
+- Catch-up no longer gets stuck loading slowly on some providers until the app's data is cleared: one failed replay no longer switches a provider to its slower kind of link for good, and the app keeps trying the faster kind. Each playlist's menu in Settings has a new Catch-up format option (Automatic / Always HLS / Always TS), and switching Prefer HLS for Catch-Up on makes every playlist try HLS again
 
 ## Rewind Anytime
 
 ## Recordings
+- Catch-up saves that fail because the drive is full, was removed or can't be written to now show why straight away, instead of disappearing and quietly trying again every half hour
+- Recording optimization: the "Conversion cancelled; original kept" message no longer pops up when a recording is deleted (by you or by the keep-newest / auto-delete rules) with compression off, and finished compression messages show once instead of every time Recordings is opened
+- Recordings row on Home: the top of the screen shows the show's full details (backdrop, logo, description, genres, rating); a recorded show's folder card now shows the show's description
 
 ## Sports
 - Low-memory TVs: Sports does less in the background while a channel plays, so it no longer runs the app out of memory
@@ -22,6 +26,10 @@ headings as changes land on dev. Typing in the box uses the box instead and leav
 - Finding channels for games is much faster on big playlists: the networks step reads only what's on each channel at the time, and later rounds only read the guide around new or changed games
 - A game's page reads only what's on now and next for its channels, not a week of listings every minute
 - Sports no longer redoes its pages and channel search every minute when nothing changed (team colours on season games were being copied again each minute)
+- Score bar, game card, Game button and goal pop-ups now work on streams from sports add-ons (HighFly, Pengu…) and on channels with no guide when they're opened from a game; a guide-less channel opened from the guide also shows its game when Sports lists it under only one live game
 
 ## Other
-- Low-memory TVs: a channel downloads less ahead while memory is nearly full, and the freeze checker can no longer be what closes the app (crash while watching Live TV on a 224 MB Xiaomi TV)
+- Downloads: Move To (hold OK on a saved movie or episode) and Move All in a show's folder move downloads to another folder, USB stick or drive, with progress and Stop Moving; checks space and FAT32's 4 GB file limit first; downloads on a stick that isn't plugged in show "Not connected"
+- Downloaded row on Home: the top of the screen now shows the movie or show's backdrop, logo, description and details like other rows
+- Opening a show's folder from the Downloaded or Recordings row on Home: Back from the folder goes straight back to Home
+- Downloads: shows downloaded from add-on sources now use the show's poster on their folder card (not a squeezed episode picture); downloads you already have fix themselves

@@ -277,6 +277,11 @@
     <string name="iptv_settings_start_in_full_screen">"Spustit na celou obrazovku"</string>
     <string name="iptv_settings_the_first_time_you_open_live_tv_after">"Při prvním otevření Live TV po spuštění aplikace se poslední kanál přehraje na celou obrazovku"</string>
     <string name="iptv_settings_moving_around">"Pohyb"</string>
+    <string name="iptv_settings_simple_live_tv">"Jednoduchá Live TV"</string>
+    <string name="iptv_settings_simple_live_tv_description">"Při sledování živého vysílání otevře OK nedávné kanály. Dalším stiskem OK otevřete TV program."</string>
+    <string name="iptv_simple_live_tv_guide">"TV program"</string>
+    <string name="iptv_simple_live_tv_recent_channels">"Nedávné kanály"</string>
+    <string name="iptv_simple_live_tv_no_recent_channels">"Zde se zobrazí kanály, které sledujete."</string>
     <string name="iptv_settings_ok_opens_full_screen">"OK otevře celou obrazovku"</string>
     <string name="iptv_settings_ok_on_a_show_goes_straight_to_full">"OK na pořadu jde rovnou na celou obrazovku, místo aby se nejdřív přehrál v náhledu"</string>
     <string name="iptv_settings_land_on_channel_names_like_a_cable_box">"Přistát na názvech kanálů (jako u set-top boxu)"</string>
@@ -636,6 +641,8 @@
     <string name="iptv_settings_updated_at">"Aktualizováno %1$s"</string>
     <string name="iptv_settings_account_details">"Účet: %1$s"</string>
     <string name="iptv_settings_catchup_zone_value">"Časové pásmo zpětného sledování: %1$s"</string>
+    <string name="iptv_settings_catchup_format_value">"Formát záznamu: %1$s"</string>
+    <string name="iptv_settings_catchup_format_always">"Vždy %1$s"</string>
     <string name="iptv_settings_guide_shift_value">"Časový posun průvodce: %1$s"</string>
     <string name="iptv_settings_catchup_shift_value">"Časový posun zpětného sledování: %1$s"</string>
     <string name="iptv_settings_time_shift_value">"Časový posun: %1$s"</string>
@@ -655,7 +662,7 @@
     <string name="iptv_settings_guides_own">"Vlastní vestavěný průvodce"</string>
     <string name="iptv_settings_guides_none_added">"Zatím nejsou přidáni žádní další průvodci. Přidejte jednoho ve zdrojích EPG."</string>
     <string name="iptv_settings_buffer_estimate">"%1$s · asi %2$s"</string>
-    <string name="iptv_settings_backup_channel_description">"Když kanál nehraje, přepne na jiný kanál se stejným názvem z jiné skupiny nebo playlistu (např. „ESPN“ a „ESPN Backup“). Během živého zápasu také, když opakovaně zamrzá, přejde na další kanál, který zápas vysílá"</string>
+    <string name="iptv_settings_backup_channel_description">"Když se kanál nespustí nebo přímý stream opakovaně zamrzá, zkusí jiný zdroj stejné stanice. Během živého zápasu nejdřív zkusí jiný kanál, který zápas vysílá."</string>
     <string name="iptv_settings_missing_drive_help">"Android sám disk nenašel. Zkontrolujte, že jej box ukazuje ve vlastním nastavení (Úložiště). Velké disky často potřebují víc energie, než dá USB port TV boxu: použijte disk s vlastním napájením nebo napájený USB hub. Disk by měl být naformátován na exFAT (NTFS je na mnoha boxech jen pro čtení a FAT32 neudrží soubory nad 4 GB). Nenastavujte jej jako „úložiště zařízení“: používejte jej jako vyměnitelné úložiště."</string>
     <string name="iptv_settings_backdrop_onyx">"Onyx"</string>
     <string name="iptv_settings_backdrop_original">"Originál"</string>
@@ -716,4 +723,26 @@
     <string name="iptv_settings_recording_keep_days_n">"%1$d dní"</string>
     <string name="iptv_settings_picture_sound_and_pausing">"Obraz, zvuk a pozastavení"</string>
     <string name="iptv_settings_recordings_tab_subtitle">"Kam se ukládají nahrávky, síťová složka a jak dlouho se uchovávají"</string>
+    <string name="iptv_settings_skip_commercials">Zobrazit tlačítko Přeskočit reklamy (BETA)</string>
+    <string name="iptv_settings_skip_commercials_summary">Zobrazí tlačítko pro přeskočení označených reklamních přestávek v dokončených nahrávkách.</string>
+    <string name="iptv_skip_commercials">Přeskočit reklamy</string>
+    <string name="iptv_dvr_detect">Rozpoznávat reklamy v tomto zařízení (BETA)</string>
+    <string name="iptv_dvr_detect_summary">Hledá reklamní přestávky v nových nahrávkách, když se zařízení nepoužívá.</string>
+    <string name="iptv_dvr_auto_skip">Automaticky přeskakovat reklamy (BETA)</string>
+    <string name="iptv_dvr_auto_skip_summary">Při přehrávání nahrávky přeskočí označené přestávky. Přetočte zpět, abyste přeskočenou přestávku viděli.</string>
+    <string name="iptv_dvr_scanning">Hledání reklam v nahrávkách</string>
+    <string name="iptv_dvr_scan_action">Rozpoznat reklamní přestávky</string>
+    <string name="iptv_group_duplicate_channels">Seskupit duplicitní kanály</string>
+    <string name="iptv_group_duplicate_channels_hint">Jeden řádek na stanici. Další streamy zvýrazněné stanice se zkontrolují a zůstanou v záložních.</string>
+    <string name="iptv_dvr_status_title">Reklamy</string>
+    <string name="iptv_dvr_status_waiting">Čeká na kontrolu reklam</string>
+    <string name="iptv_dvr_status_checking">Kontrola reklam…</string>
+    <string name="iptv_dvr_status_checking_percent">Kontrola reklam… %1$d%%</string>
+    <string name="iptv_dvr_status_logo">Rozpoznávání loga kanálu… %1$d:%2$02d</string>
+    <string name="iptv_dvr_status_logo_paused">Rozpoznávání loga je pozastaveno</string>
+    <string name="iptv_dvr_status_memory_restart">Nedostatek paměti — čeká se na opakování kontroly</string>
+    <string name="iptv_dvr_status_paused">Kontrola reklam pozastavena: %1$d%%</string>
+    <string name="iptv_dvr_status_found">Reklamní přestávky: %1$d</string>
+    <string name="iptv_dvr_status_none">Nenalezeny žádné reklamní přestávky</string>
+    <string name="iptv_dvr_status_failed">Reklamy se nepodařilo zkontrolovat</string>
 </resources>
