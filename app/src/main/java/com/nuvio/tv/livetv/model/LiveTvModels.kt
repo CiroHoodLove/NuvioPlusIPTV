@@ -1119,91 +1119,12 @@ object ChannelNameEditor {
 
     // ---------------------------------------------------------------- automatic cleanup
 
-    private val CODES_2 = listOf(
-        "US", "UK", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "NL", "BE", "LU", "CH", "AT", "ES", "PT", "IT", "PL", "CZ",
-        "SK", "HU", "RO", "BG", "GR", "TR", "RU", "UA", "RS", "HR", "SI", "BA", "MK", "AL", "ME", "LT", "LV", "EE", "FI",
-        "SE", "NO", "DK", "IS", "IL", "AE", "SA", "EG", "MA", "DZ", "TN", "ZA", "NG", "KE", "IN", "PK", "BD", "LK", "NP",
-        "CN", "JP", "KR", "TW", "HK", "SG", "MY", "TH", "VN", "ID", "PH", "BR", "AR", "MX", "CL", "CO", "PE", "VE", "UY",
-        "AF", "IR", "IQ", "SY", "LB", "JO", "KW", "QA", "BH", "OM", "YE",
-    )
-    private val CODES_3 = listOf(
-        "USA", "GER", "NED", "BEL", "FRA", "ESP", "POR", "ITA", "SWE", "NOR", "DEN", "FIN", "POL", "TUR", "GRE", "RUS",
-        "CAN", "AUS", "BRA", "MEX", "ARG", "IND",
-    )
-    /** Codes that cannot be a word of a real channel name, so a plain space before them is enough at the end. */
-    private val BARE_SAFE = setOf(
-        "US", "UK", "GB", "CA", "AU", "NZ", "IE", "FR", "DE", "NL", "BE", "LU", "CH", "ES", "PT", "PL", "CZ", "SK", "HU",
-        "RO", "BG", "GR", "TR", "RU", "UA", "USA", "GER", "NED", "FRA",
-    )
-
-    private class AutoPatterns(val prefixes: List<Regex>, val suffixes: List<Regex>, val bareSuffix: Regex, val beforeQuality: List<Regex>, val anyCode: Regex)
-
-    private val auto: AutoPatterns by lazy {
-        val all = (CODES_3 + CODES_2).joinToString("|")
-        val bare = BARE_SAFE.toList().sortedByDescending { it.length }.joinToString("|")
-        AutoPatterns(
-            prefixes = listOf(
-                // "[NL] ESPN", "(NL) ESPN", "|NL| ESPN", "|NL| - ESPN"
-                Regex("""^\s*[\[({|]\s*(?:$all)\s*[\])}|]\s*(?:[:\-–—➤►»|]+\s*)?"""),
-                // "NL: ESPN", "NL | ESPN", "NL ➤ ESPN", "NL - ESPN" (a dash needs spaces: "US-Open" stays)
-                Regex("""^\s*(?:$all)\s*(?:[:|➤►»/·•]+|\s[-–—]+)\s+"""),
-                Regex("""^\s*(?:$all)(?:[:|➤►»/·•]+)(?=\S)"""),
-            ),
-            suffixes = listOf(
-                // "ESPN (NL)", "ESPN [NL]"
-                Regex("""\s*[\[({]\s*(?:$all)\s*[\])}]\s*$"""),
-                // "ESPN | NL", "ESPN - NL", "ESPN ➤ NL", "ESPN: NL"
-                Regex("""\s*(?:[|➤►»/·•:]+|\s[-–—]+)\s*(?:$all)\s*$"""),
-            ),
-            // "ESPN NL": only for codes that are never a real word, and only in capitals.
-            bareSuffix = Regex("""\s+(?:$bare)\s*$"""),
-            // "ESPN US HD", "ESPN (NL) FHD": the country sits before a quality tag, which stays.
-            beforeQuality = listOf(
-                Regex("""\s+(?:$bare)(?=(?:\s+(?:HD|FHD|UHD|SD|4K|HEVC|RAW))+\s*$)"""),
-                Regex("""\s*[\[(]\s*(?:$all)\s*[\])](?=(?:\s+(?:HD|FHD|UHD|SD|4K|HEVC|RAW))+\s*$)"""),
-            ),
-            anyCode = Regex("""(?<![\p{L}\p{N}])(?:$all)(?![\p{L}\p{N}])"""),
-        )
-    }
-
     /**
-     * Automatic channel name cleanup: takes the country identifier a provider puts at the start or the
-     * end of a name ("NL: Ziggo Sport", "ESPN (US)", "Sky Sports | UK", "Fox Sports NL") and leaves
-     * everything else alone. Only capital-letter codes at the very edge, next to a separator or a
-     * bracket, are removed; "US Open", "Discovery", "Italia 1" or "Canal+ Info" never change, and a
-     * name is never emptied (if nothing real would be left, it is kept as it was).
+     * Automatic channel name cleanup: takes the country or language label a provider puts at the start
+     * or the end of a name off ("NL: Ziggo Sport", "|UK| Sky Sports", "ESPN (US)", "ESPN US HD") and
+     * leaves everything else alone. See [ChannelNameCleaner] for the rules and what it never touches.
      */
-    fun autoClean(name: String): String {
-        if (name.length < 3) return name
-        // Fast path: nearly every name has no capital country code in it at all.
-        val t = name.trim()
-        if (!auto.anyCode.containsMatchIn(t)) return name
-        val p = auto
-        var out = t
-        var guard = 0
-        var changed = true
-        while (changed && guard++ < 3) {
-            changed = false
-            for (r in p.prefixes) {
-                val c = r.replaceFirst(out, "").trim()
-                if (c != out && hasRealName(c)) { out = c; changed = true }
-            }
-            for (r in p.suffixes) {
-                val c = r.replaceFirst(out, "").trim()
-                if (c != out && hasRealName(c)) { out = c; changed = true }
-            }
-            for (r in p.beforeQuality) {
-                val c = r.replaceFirst(out, "").trim()
-                if (c != out && hasRealName(c)) { out = c; changed = true }
-            }
-            val bareCut = p.bareSuffix.replaceFirst(out, "").trim()
-            if (bareCut != out && hasRealName(bareCut) && bareCut.length >= 3) { out = bareCut; changed = true }
-        }
-        return out
-    }
-
-    /** True when [s] still holds a real name: at least two letters or digits. */
-    private fun hasRealName(s: String): Boolean = s.count { it.isLetterOrDigit() } >= 2
+    fun autoClean(name: String): String = ChannelNameCleaner.clean(name)
 
     /** Common ones, for "Add common prefixes and suffixes". */
     const val COMMON = "USA, US, UK, CA, AU, 24/7, FHD, HD, SD, UHD, 4K, HEVC, RAW, VIP, ᴴᴰ, ᵁᴴᴰ, ᶠᴴᴰ"

@@ -1654,6 +1654,16 @@ private fun PlaybackNavHost(
                     onOpenRecordings = { navController.navigate(Screen.Recordings.route) { launchSingleTop = true } },
                     onOpenMultiview = { navController.navigate(Screen.LiveTvMultiview.route) { launchSingleTop = true } },
                     reserveNavPill = hideBuiltInHeaders,
+                    onOpenSports = { navController.navigate(Screen.Sports.route) { launchSingleTop = true } },
+                    onFindInNuvio = { navController.navigate(Screen.Search.route) { launchSingleTop = true } },
+                    onOpenNuvioTitle = { t ->
+                        navController.navigate(
+                            Screen.Detail.createRoute(
+                                itemId = t.id, itemType = t.type, addonBaseUrl = t.addonBaseUrl,
+                                returnFocusSeason = t.season, returnFocusEpisode = t.episode,
+                            )
+                        ) { launchSingleTop = true }
+                    },
                     onReturnTo = { route ->
                         if (!navController.popBackStack(route, inclusive = false)) {
                             navController.navigate(route) { launchSingleTop = true }

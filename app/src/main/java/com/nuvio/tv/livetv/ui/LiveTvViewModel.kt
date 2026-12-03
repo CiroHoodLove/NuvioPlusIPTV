@@ -1606,6 +1606,17 @@ class LiveTvViewModel @Inject constructor(
         viewModelScope.launch { prefs.moveGroup(ids.first(), 0, ids) }
     }
 
+    /**
+     * Moves a category one place in your own order. Whatever order is on screen (a sort by name, say) becomes
+     * "my order" first, so the move starts from what you see.
+     */
+    fun moveGroupManual(groupId: String, delta: Int) {
+        viewModelScope.launch {
+            if (settings.value.groupSort != "custom") prefs.updateSettings { it.copy(groupSort = "custom") }
+            prefs.moveGroup(groupId, delta, uiState.value.orderableGroupIds)
+        }
+    }
+
     fun moveGroup(groupId: String, delta: Int) {
         viewModelScope.launch { prefs.moveGroup(groupId, delta, uiState.value.orderableGroupIds) }
     }
@@ -2119,6 +2130,12 @@ internal fun buildUi(
                 { g -> g.title.lowercase() }
             )
         )
+        // More automatic orders (Category options > Sort categories): Z–A, by size, by country, by type.
+        "name_desc", "size", "size_asc", "region", "type" -> com.nuvio.tv.livetv.model.GroupSorting.sort(
+            s.groupSort, regular,
+            lead = { g -> if (g.sourceId == null) -1 else if (s.groupPlaylistHeadings) playlistIndex[g.sourceId] ?: Int.MAX_VALUE else 0 },
+            regionOf = { t -> com.nuvio.tv.livetv.mui.MuiFlags.detect(t) },
+        ) ?: regular
         // Your order (Reorder groups). A group you haven't placed yet (e.g. one just added in
         // the playlist) goes right after the group above it in the playlist.
         else -> if (orderIndex.isEmpty()) regular else {

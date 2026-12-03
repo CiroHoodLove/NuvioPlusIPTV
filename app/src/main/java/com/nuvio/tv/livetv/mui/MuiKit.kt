@@ -48,6 +48,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -63,6 +64,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.mutableIntStateOf
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -200,9 +205,56 @@ internal fun Modifier.muiNavPillInset(enabled: Boolean, startEdge: Dp, gap: Dp =
     }
 
 /**
+ * Sets how far down a screen's top bar starts. Without the floating pill it is [fallbackTop]; with it,
+ * the bar's centre line is the pill's centre line, so Channels / Guide / My Sports stay level with the
+ * pill at every interface size. (The screens scale their dp with the Interface size; the pill is
+ * outside that scale, so a fixed dp top drifts away from it.) Read in the layout phase: no recomposition.
+ * Apply it before any padding, on the screen's full-size container.
+ */
+@Composable
+internal fun Modifier.muiTopBarInset(enabled: Boolean, fallbackTop: Dp, rowHeight: Dp): Modifier {
+    var originY by remember { mutableIntStateOf(0) }
+    return this
+        .onGloballyPositioned { originY = it.positionInRoot().y.roundToInt() }
+        .layout { measurable, constraints ->
+            val centre = NavChrome.pillCenterYPx.intValue
+            val top = if (enabled && centre > 0) {
+                (centre - originY - rowHeight.roundToPx() / 2).coerceAtLeast(0)
+            } else {
+                fallbackTop.roundToPx()
+            }
+            val placeable = measurable.measure(
+                constraints.copy(
+                    minHeight = (constraints.minHeight - top).coerceAtLeast(0),
+                    maxHeight = (constraints.maxHeight - top).coerceAtLeast(0),
+                ),
+            )
+            layout(placeable.width, placeable.height + top) { placeable.placeRelative(0, top) }
+        }
+}
+
+/**
  * A menu or dialog owns the remote while it is open: Left and Right that nothing inside used would
  * otherwise reach the app's navigation menu and open it (leaving the menu behind it unusable).
  */
+/**
+ * Like [muiTrapSideKeys], but Left and Right still move the focus between the things inside (two buttons side
+ * by side). They go nowhere outside: the owner of the remote keeps it. A plain trap swallows the key before
+ * the focus search sees it, which left side-by-side buttons unreachable.
+ */
+@Composable
+internal fun Modifier.muiSideKeysInside(): Modifier {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return this.onKeyEvent { e ->
+        val left = e.key == Key.DirectionLeft
+        if (!left && e.key != Key.DirectionRight) return@onKeyEvent false
+        if (e.type == KeyEventType.KeyDown) {
+            focus.moveFocus(if (left) androidx.compose.ui.focus.FocusDirection.Left else androidx.compose.ui.focus.FocusDirection.Right)
+        }
+        true
+    }
+}
+
 internal fun Modifier.muiTrapSideKeys(): Modifier = this.onKeyEvent { e ->
     e.key == Key.DirectionLeft || e.key == Key.DirectionRight
 }
@@ -665,3 +717,34 @@ internal fun MuiCenterScroll(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
 }
+
+
+/**
+ * Fades the content to transparent over the first [start] and the last [end] of its width, so a row that
+ * runs past an edge dissolves instead of being cut off. A length of 0 means no fade on that side.
+ * (One small off-screen layer, used on short rows only.)
+ */
+internal fun Modifier.muiEdgeFade(start: androidx.compose.ui.unit.Dp, end: androidx.compose.ui.unit.Dp): Modifier =
+    if (start <= 0.dp && end <= 0.dp) this
+    else this
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = size.width
+            if (w <= 0f) return@drawWithContent
+            val s = start.toPx().coerceAtMost(w / 2f)
+            val e = end.toPx().coerceAtMost(w / 2f)
+            if (s > 0f) {
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = s),
+                    size = androidx.compose.ui.geometry.Size(s, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+            if (e > 0f) {
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = w - e, endX = w),
+                    topLeft = androidx.compose.ui.geometry.Offset(w - e, 0f), size = androidx.compose.ui.geometry.Size(e, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+        }

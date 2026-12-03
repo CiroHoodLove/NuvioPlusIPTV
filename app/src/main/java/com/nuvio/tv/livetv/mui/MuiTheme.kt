@@ -271,6 +271,17 @@ internal object MuiMarks {
         val cw = x1 - x0 + 1
         val ch = y1 - y0 + 1
         if (cw < 3 || ch < 3) return REJECT
+        // A white silhouette only looks right for a clear emblem. Letters (a wordmark: "UFC", "CHAMPIONS"
+        // cut into pieces) or a solid block (the badge's background) come out as nonsense: those leagues
+        // show their short name instead.
+        var outside = 0
+        var keptInk = 0L
+        for (i in areas.indices) if (keep[i]) {
+            val inside = minX[i] >= minX[main] && maxX[i] <= maxX[main] && minY[i] >= minY[main] && maxY[i] <= maxY[main]
+            if (i != main && !inside) outside++
+            keptInk += areas[i]
+        }
+        if (!markIsUsable(outside, keptInk, cw.toLong() * ch)) return REJECT
         // 4. White pixels with the ink as their alpha, cropped to the symbol with a pixel of air around it.
         val out = IntArray(cw * ch)
         for (y in 0 until ch) for (x in 0 until cw) {
@@ -281,6 +292,13 @@ internal object MuiMarks {
         }
         return Bitmap.createBitmap(out, cw, ch, Bitmap.Config.ARGB_8888)
     }
+
+    /**
+     * Whether a silhouette is worth showing: at most one separate piece beside the main one (two or more
+     * means letters), and not a nearly solid rectangle (the shape fills too much of its own box).
+     */
+    internal fun markIsUsable(piecesOutsideMain: Int, keptInk: Long, boxArea: Long): Boolean =
+        piecesOutsideMain <= 1 && boxArea > 0 && keptInk.toDouble() / boxArea <= 0.80
 
     /** Soft edge pixels (below the piece threshold) next to a kept piece keep their anti-aliasing. */
     private fun keepNear(label: IntArray, keep: BooleanArray, w: Int, h: Int, x: Int, y: Int): Boolean {

@@ -12,4 +12,6 @@ object NavChrome {
     val pillEndPx = mutableIntStateOf(0)
     /** Bottom edge of the pill in real pixels. */
     val pillBottomPx = mutableIntStateOf(0)
+    /** Vertical centre of the pill in real pixels from the window's top; 0 when there is no pill. */
+    val pillCenterYPx = mutableIntStateOf(0)
 }

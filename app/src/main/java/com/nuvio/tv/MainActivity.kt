@@ -2834,6 +2834,7 @@ private fun CollapsedSidebarPill(
         onDispose {
             com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue = 0
             com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = 0
+            com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = 0
         }
     }
     Row(
@@ -2846,6 +2847,7 @@ private fun CollapsedSidebarPill(
                 com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue =
                     (if (pillRtl) rootW - b.left else b.right).roundToInt()
                 com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = b.bottom.roundToInt()
+                com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = ((b.top + b.bottom) / 2f).roundToInt()
             }
             .clickable(onClick = onExpand)
             .semantics {
