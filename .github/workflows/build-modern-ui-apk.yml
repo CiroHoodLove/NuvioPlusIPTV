@@ -128,4 +128,3 @@ jobs:
           name: modern-ui-test-apk
           path: app/build/outputs/apk/full/release/*.apk
           if-no-files-found: error
-
