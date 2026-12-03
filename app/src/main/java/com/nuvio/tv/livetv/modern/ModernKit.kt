@@ -396,9 +396,9 @@ internal fun ModernMatchCard(
                 val b = sides[1].score.orEmpty()
                 val da = a.toDoubleOrNull()
                 val db = b.toDoubleOrNull()
-                ScoreLabel(a, dim = da != null && db != null && da < db, size = if (fill) 21.sp else 26.sp)
+                ScoreLabel(ev.id, a, dim = da != null && db != null && da < db, size = if (fill) 21.sp else 26.sp, teamId = sides[0].team.id)
                 LiveText("-", color = Color.White, size = 22.sp, weight = FontWeight.Black)
-                ScoreLabel(b, dim = da != null && db != null && db < da, size = if (fill) 21.sp else 26.sp)
+                ScoreLabel(ev.id, b, dim = da != null && db != null && db < da, size = if (fill) 21.sp else 26.sp, teamId = sides[1].team.id)
             } else {
                 LiveText("vs", color = SportsLook.Dim, size = 20.sp, weight = FontWeight.Black)
             }
