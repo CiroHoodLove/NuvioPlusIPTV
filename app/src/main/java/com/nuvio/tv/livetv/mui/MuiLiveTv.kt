@@ -342,6 +342,7 @@ internal fun MuiLiveTvScreen(
             }
             LivePlayerSurface(
                 player = vm.playback.player,
+                subtitleAppearance = settings.subtitleAppearance,
                 useSurfaceView = true,
                 modifier = videoModifier,
                 // The mini player has rounded corners like the panel around it; full screen is square.
