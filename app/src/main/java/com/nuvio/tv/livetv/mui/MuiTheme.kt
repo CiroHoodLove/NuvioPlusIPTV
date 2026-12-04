@@ -42,6 +42,7 @@ import coil3.compose.AsyncImage
 import com.nuvio.tv.livetv.sports.SportsLogoImage
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
