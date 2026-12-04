@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -172,6 +173,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Col
 internal object MuiMarks {
     /** Not a usable symbol (a filled block, or nothing): show the league's short name instead. */
     private val REJECT: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
+    /** A badge that is a coloured shape of its own (a disc, a rounded square): shown as it is, in colour. */
+    private val FILLED: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
     private val cache = android.util.LruCache<String, Bitmap>(120)
 
     /** The design shows the whole logo in white, its name written under the emblem included. */
@@ -179,6 +182,7 @@ internal object MuiMarks {
 
     fun peek(url: String): Bitmap? = cache.get(url)
     fun isRejected(b: Bitmap?): Boolean = b === REJECT
+    fun isFilled(b: Bitmap?): Boolean = b === FILLED
 
     /** The silhouette, [REJECT] when there is no symbol to show, or null when the image could not be read (yet). */
     suspend fun symbol(url: String): Bitmap? {
@@ -210,6 +214,21 @@ internal object MuiMarks {
         val h = bmp.height
         val px = IntArray(w * h)
         bmp.getPixels(px, 0, w, 0, 0, w, h)
+
+        // 0. A logo that is a coloured badge of its own (Serie A's blue square, Bundesliga's red one, ATP's disc): most
+        //    of the image is opaque and it is not a light background. A white silhouette of that is a white block,
+        //    so such a logo is shown as it is, in colour.
+        run {
+            var opaque = 0
+            var sr = 0L; var sg = 0L; var sb = 0L
+            for (p in px) if (((p ushr 24) and 0xFF) >= 200) {
+                opaque++; sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+            }
+            if (opaque >= px.size * 55 / 100) {
+                val luma = (0.299 * sr + 0.587 * sg + 0.114 * sb) / opaque
+                if (luma < 205.0) return FILLED
+            }
+        }
 
         // 1. A 0..255 "ink" value per pixel: the alpha when the logo is transparent, otherwise how far
         //    the pixel is from the background colour (the colour of the corners).
@@ -335,6 +354,8 @@ internal fun MuiLeagueMark(
     tint: Color? = Color.White,
     symbolOnly: Boolean = true,
     fallbackText: String? = null,
+    /** The size a badge-shaped logo (see [MuiMarks.isFilled]) is shown at: it is the whole badge, not a symbol in it. */
+    fullSize: Dp = size,
 ) {
     if (symbolOnly) {
         var tried by remember(url) { mutableStateOf(MuiMarks.peek(url) != null) }
@@ -343,19 +364,20 @@ internal fun MuiLeagueMark(
         }
         val b = mark
         when {
-            b != null && !MuiMarks.isRejected(b) -> androidx.compose.foundation.Image(
+            b != null && !MuiMarks.isRejected(b) && !MuiMarks.isFilled(b) -> androidx.compose.foundation.Image(
                 bitmap = b.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 colorFilter = if (tint != null) ColorFilter.tint(tint) else null,
                 modifier = modifier.size(size),
             )
-            // A solid badge (no emblem to cut out), or an image that could not be read: the real logo as it is,
-            // on a small white tile so it always shows. Never the league's name in plain text.
-            b != null || tried -> androidx.compose.foundation.layout.Box(
-                modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.18f)).background(Color.White).padding(size * 0.08f),
-                contentAlignment = androidx.compose.ui.Alignment.Center,
-            ) { SportsLogoImage(url, size, null, Modifier.fillMaxSize()) }
+            // A badge of its own (a coloured disc or square): the real logo, in colour, at the badge's full size.
+            MuiMarks.isFilled(b) -> androidx.compose.foundation.layout.Box(
+                modifier.size(fullSize).clip(androidx.compose.foundation.shape.RoundedCornerShape(fullSize * 0.22f)),
+            ) { SportsLogoImage(url, fullSize, null, Modifier.fillMaxSize()) }
+            // No emblem to cut out, or an image that could not be read: the real logo as it is. Never the league's
+            // name in plain text, never a blank tile.
+            b != null || tried -> SportsLogoImage(url, size, null, modifier.size(size))
             else -> androidx.compose.foundation.layout.Spacer(modifier.size(size))
         }
         return
@@ -420,9 +442,29 @@ internal fun lighter(c: Color, by: Float = 0.24f): Color = androidx.compose.ui.g
 internal fun deepen(c: Color): Color {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(c.toArgb(), hsv)
-    hsv[1] = if (hsv[1] >= 0.15f) maxOf(hsv[1], 0.72f) else hsv[1]
-    hsv[2] = hsv[2].coerceIn(0.30f, if (hsv[1] >= 0.15f) 0.74f else 0.42f)
+    val coloured = hsv[1] >= 0.15f
+    hsv[1] = if (coloured) maxOf(hsv[1], 0.80f) else hsv[1]
+    // Deep: the brightness is pulled down and capped (a light team colour used to come out pastel).
+    hsv[2] = if (coloured) (hsv[2] * 0.80f).coerceIn(0.24f, 0.58f) else hsv[2].coerceIn(0.20f, 0.34f)
     return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/**
+ * The subtle gradient behind logos (league badges, tiles): the base colour at the start, a slightly darker shade
+ * of the same colour at the end, along a 75 degree line (nearly top to bottom, leaning a little to the right).
+ */
+internal fun Modifier.badgeGradient(base: Color): Modifier = drawBehind {
+    val a = Math.toRadians(75.0)
+    val dx = kotlin.math.cos(a).toFloat()
+    val dy = kotlin.math.sin(a).toFloat()
+    val half = (kotlin.math.abs(dx * size.width) + kotlin.math.abs(dy * size.height)) / 2f
+    val c = Offset(size.width / 2f, size.height / 2f)
+    drawRect(
+        Brush.linearGradient(
+            listOf(base, androidx.compose.ui.graphics.lerp(base, Color.Black, 0.26f)),
+            start = Offset(c.x - dx * half, c.y - dy * half), end = Offset(c.x + dx * half, c.y + dy * half),
+        )
+    )
 }
 
 /** A second colour for a card that has only one (a fight card, a tour event): the same colour turned along the wheel. */

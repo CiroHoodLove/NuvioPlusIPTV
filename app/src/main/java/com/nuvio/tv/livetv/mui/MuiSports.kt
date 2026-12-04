@@ -20,7 +20,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PushPin
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -168,6 +167,7 @@ internal fun MuiSportsScreen(
     val raw by vm.pageData.collectAsStateWithLifecycle()
 
     var day by rememberSaveable { mutableIntStateOf(0) }
+    if (day < 0) day = 0
     var chipSaved by rememberSaveable { mutableStateOf<String?>(null) }
     var sportPick by rememberSaveable { mutableStateOf<String?>(null) }
     var leaguePick by rememberSaveable { mutableStateOf<String?>(null) }
@@ -180,7 +180,8 @@ internal fun MuiSportsScreen(
     var sportOrder by remember { mutableStateOf(MuiOrder.load(ctx)) }
     var moveSport by remember { mutableStateOf<Sport?>(null) }
     var sportHidden by remember { mutableStateOf(MuiOrder.loadHidden(ctx)) }
-    var restoreOpen by remember { mutableStateOf(false) }
+    var manageOpen by remember { mutableStateOf(false) }
+    var pillMenu by remember { mutableStateOf<String?>(null) }
     var moveLeague by remember { mutableStateOf<League?>(null) }
 
     val chip = chipSaved ?: if (follows.isEmpty) CHIP_ALL else CHIP_MINE
@@ -215,11 +216,15 @@ internal fun MuiSportsScreen(
     }
     // Your own order (set with a long OK) first, the region's order for the rest.
     val sportsInBar = remember(sportsActive, sportOrder, sportHidden) {
-        sportsActive.filter { it.name !in sportHidden }.sortedBy { sp -> sportOrder.indexOf(sp.name).let { i -> if (i < 0) 999 else i } }.take(5)
+        sportsActive.filter { it.name !in sportHidden }.sortedBy { sp -> sportOrder.indexOf(sp.name).let { i -> if (i < 0) 999 else i } }
     }
     val dayRange = remember(day, now / 3_600_000L) { vm.repo.dayStart(day) to vm.repo.dayStart(day + 1) }
-    val clock = remember(now / 60_000L, use24h) {
-        SimpleDateFormat(if (use24h) "EEE d MMM · HH:mm" else "EEE d MMM · h:mm a", Locale.getDefault()).format(Date(now))
+    val showTables = TABLES_PILL !in sportHidden
+    val showAll = ALL_PILL !in sportHidden
+    // A pill taken out of the bar while it is the page on screen: back to My Sports.
+    LaunchedEffect(showTables, showAll) {
+        if (!showTables && view == "tables") view = "home"
+        if (!showAll && chipSaved == CHIP_ALL && sportPick == null) { chipSaved = CHIP_MINE; leaguePick = null }
     }
 
     MuiTheme {
@@ -232,28 +237,33 @@ internal fun MuiSportsScreen(
           // through a soft dark veil (see MuiMatchDrawer) so the drawer reads as the thing in front.
           Box(Modifier.fillMaxSize()) {
           Column(Modifier.fillMaxSize()) {
-            // ---- top bar: it starts after the navigation pill's measured edge and the clock keeps its own room
+            // ---- top bar: it starts after the navigation pill's measured edge and runs to the right edge
             Row(Modifier.fillMaxWidth().height(50.dp).muiNavPillInset(reserveNavPill, MuiMargin), verticalAlignment = Alignment.CenterVertically) {
+                val barState = androidx.compose.foundation.lazy.rememberLazyListState()
+                // The pills fade out where they run past either edge, on the side that has more (no hard cut).
+                val barBefore by remember(barState) { androidx.compose.runtime.derivedStateOf { barState.canScrollBackward } }
+                val barAfter by remember(barState) { androidx.compose.runtime.derivedStateOf { barState.canScrollForward } }
                 LazyRow(
-                    Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(end = 12.dp),
+                    Modifier.weight(1f).muiEdgeFade(start = if (barBefore) 40.dp else 0.dp, end = if (barAfter) 56.dp else 0.dp),
+                    state = barState, horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
+                    contentPadding = PaddingValues(end = 48.dp),
                 ) {
                     item { MuiPill(stringResource(R.string.mui_my_sports), view == "home" && chip == CHIP_MINE, vector = Icons.Filled.Star, onClick = { chipSaved = CHIP_MINE; view = "home"; sportPick = null; leaguePick = null }) }
-                    item { MuiPill(stringResource(R.string.mui_all_events), view == "home" && chip == CHIP_ALL && sportPick == null, vector = Icons.Filled.Schedule, onClick = { chipSaved = CHIP_ALL; view = "home"; sportPick = null; leaguePick = null }) }
-                    item { MuiPill(stringResource(R.string.mui_tables), view == "tables", vector = Icons.Filled.EmojiEvents, onClick = { view = "tables" }) }
+                    if (showAll) item { MuiPill(stringResource(R.string.mui_all_events), view == "home" && chip == CHIP_ALL && sportPick == null, vector = Icons.Filled.Schedule,
+                        onLong = { pillMenu = ALL_PILL },
+                        onClick = { chipSaved = CHIP_ALL; view = "home"; sportPick = null; leaguePick = null }) }
+                    if (showTables) item { MuiPill(stringResource(R.string.mui_tables), view == "tables", vector = Icons.Filled.EmojiEvents,
+                        onLong = { pillMenu = TABLES_PILL },
+                        onClick = { view = "tables" }) }
                     items(sportsInBar, key = { it.name }) { sp ->
                         MuiPill(sp.label, view != "tables" && chip == CHIP_ALL && sportPick == sp.name, vector = sportVector(sp),
                             onLong = { moveSport = sp },
                             onClick = { chipSaved = CHIP_ALL; view = "home"; sportPick = sp.name; leaguePick = null })
                     }
-                    item {
-                        MuiPill(stringResource(R.string.mui_follow), false, vector = Icons.Filled.Edit,
-                            // Long OK here brings back the sports taken out of the bar.
-                            onLong = if (sportHidden.isNotEmpty()) ({ restoreOpen = true }) else null,
-                            onClick = { followOpen = true })
-                    }
+                    // Adds sports (and the Tables and All Events buttons) to the bar, or takes them out: plain OK.
+                    item { MuiPill("Sports", false, vector = Icons.Filled.Add, onClick = { manageOpen = true }) }
+                    item { MuiPill(stringResource(R.string.mui_follow), false, vector = Icons.Filled.Edit, onClick = { followOpen = true }) }
                 }
-                MuiText(clock, size = 15, weight = FontWeight.SemiBold, color = Mui.Dim, modifier = Modifier.padding(start = 12.dp, end = MuiMargin))
             }
             Spacer(Modifier.height(24.dp))
 
@@ -305,7 +315,7 @@ internal fun MuiSportsScreen(
             },
             onClose = { moveSport = null },
             extra = listOf(
-                MuiItem("Remove sport", hint = "Take it out of the top bar", icon = Icons.Filled.VisibilityOff) {
+                MuiItem("Remove sport", hint = "Take it out of the top bar. Bring it back with the Sports button.", icon = Icons.Filled.VisibilityOff) {
                     sportHidden = sportHidden + sp.name
                     MuiOrder.saveHidden(ctx, sportHidden)
                     if (sportPick == sp.name) { sportPick = null; leaguePick = null }
@@ -314,14 +324,36 @@ internal fun MuiSportsScreen(
             ),
         )
     }
-    if (restoreOpen) {
+    if (manageOpen) {
+        fun toggle(key: String) {
+            sportHidden = if (key in sportHidden) sportHidden - key else sportHidden + key
+            MuiOrder.saveHidden(ctx, sportHidden)
+            if (key in sportHidden && sportPick == key) { sportPick = null; leaguePick = null }
+        }
         MuiMenu(
-            title = "Sports in the top bar", subtitle = "${sportHidden.size} removed", onClose = { restoreOpen = false },
+            title = "Top bar", subtitle = "OK puts a button in the bar or takes it out. Hold OK on a sport in the bar to move it.", onClose = { manageOpen = false },
+            items = buildList {
+                add(MuiItem(stringResource(R.string.mui_all_events), hint = if (showAll) "In the bar" else "Not in the bar", selected = showAll, icon = Icons.Filled.Schedule) { toggle(ALL_PILL) })
+                add(MuiItem(stringResource(R.string.mui_tables), hint = if (showTables) "In the bar" else "Not in the bar", selected = showTables, icon = Icons.Filled.EmojiEvents) { toggle(TABLES_PILL) })
+                sportsActive.forEach { sp ->
+                    val inBar = sp.name !in sportHidden
+                    add(MuiItem(sp.label, hint = if (inBar) "In the bar" else "Not in the bar", selected = inBar, icon = sportVector(sp)) { toggle(sp.name) })
+                }
+                add(MuiItem(stringResource(R.string.mui_done), icon = Icons.Filled.Check) { manageOpen = false })
+            },
+        )
+    }
+    pillMenu?.let { key ->
+        val title = if (key == TABLES_PILL) stringResource(R.string.mui_tables) else stringResource(R.string.mui_all_events)
+        MuiMenu(
+            title = title, subtitle = "Take it out of the top bar. Bring it back with the Sports button.", onClose = { pillMenu = null },
             items = listOf(
-                MuiItem("Show all removed sports", icon = Icons.Filled.Visibility) {
-                    sportHidden = emptySet(); MuiOrder.saveHidden(ctx, sportHidden); restoreOpen = false
+                MuiItem("Remove from the top bar", icon = Icons.Filled.VisibilityOff) {
+                    sportHidden = sportHidden + key
+                    MuiOrder.saveHidden(ctx, sportHidden)
+                    pillMenu = null
                 },
-                MuiItem(stringResource(R.string.mui_done), icon = Icons.Filled.Check) { restoreOpen = false },
+                MuiItem(stringResource(R.string.mui_done), icon = Icons.Filled.Check) { pillMenu = null },
             ),
         )
     }
@@ -335,11 +367,11 @@ internal fun MuiSportsScreen(
             onClose = { moveLeague = null },
             extra = listOf(
                 // Pinning is explicit here (the same list as My Sports and Tables): say what it did.
-                if (lg.id in follows.pins) MuiItem("Unpin ${lg.short}", hint = "Takes it out of My Sports and Tables", icon = Icons.Filled.PushPin) {
+                if (lg.id in follows.pins) MuiItem("Unpin ${lg.short}", hint = "Takes it out of My Sports and Tables", icon = Icons.Filled.VisibilityOff) {
                     vm.repo.togglePin(lg.id); LiveTvNotice.show("${lg.short} unpinned"); moveLeague = null
                 } else if (lg.id in follows.leagues) MuiItem("Stop following ${lg.short}", hint = "Takes it out of My Sports and Tables", icon = Icons.Filled.VisibilityOff) {
                     vm.repo.toggleLeague(lg.id); LiveTvNotice.show("${lg.short} removed"); moveLeague = null
-                } else if (i < 0) MuiItem("Pin ${lg.short}", hint = "Shows it in My Sports and Tables", icon = Icons.Filled.PushPin) {
+                } else if (i < 0) MuiItem("Pin ${lg.short}", hint = "Shows it in My Sports and Tables", icon = Icons.Filled.Add) {
                     vm.repo.togglePin(lg.id); LiveTvNotice.show("${lg.short} pinned"); moveLeague = null
                 } else MuiItem("${lg.short} comes from a team you follow", hint = "Unfollow the team to remove it", icon = Icons.Filled.Star) { },
             ),
@@ -358,6 +390,10 @@ internal fun MuiSportsScreen(
 // ------------------------------------------------------------------ small pieces
 
 /** The order you gave the sports in the top bar (kept on this device). */
+/** Keys in the hidden set for the two fixed pills (sports are kept by their enum name). */
+private const val TABLES_PILL = "@tables"
+private const val ALL_PILL = "@all"
+
 private object MuiOrder {
     private const val FILE = "mui_order"
     fun load(ctx: android.content.Context): List<String> =
@@ -417,7 +453,8 @@ private fun DayPills(repo: SportsRepository, day: Int, onDay: (Int) -> Unit) {
         modifier = Modifier.fillMaxWidth().glowRoom().padding(bottom = 16.dp)
             .muiEdgeFade(start = if (moreBefore) 40.dp else 0.dp, end = if (moreAfter) 56.dp else 0.dp),
     ) {
-        items((-1..SportsRepository.DAYS_AHEAD).toList()) { off ->
+        // From today on: no way back into the days that are over.
+        items((0..SportsRepository.DAYS_AHEAD).toList()) { off ->
             val label = when (off) { 0 -> stringResource(R.string.mui_today); 1 -> stringResource(R.string.mui_tomorrow); -1 -> stringResource(R.string.mui_yesterday); else -> fmt.format(Date(repo.dayStart(off))) }
             MuiPill(label, off == day, height = 40.dp, onClick = { onDay(off) })
         }
@@ -445,14 +482,14 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
     val base = officialLeagueColor(league)
     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
     Box(
-        Modifier.size(size).clip(CircleShape).background(
-            if (icon != null || league == null) Mui.Raised else base
-        ),
+        Modifier.size(size).clip(CircleShape).let {
+            if (icon != null || league == null) it.background(Mui.Raised) else it.badgeGradient(base)
+        },
         contentAlignment = Alignment.Center,
     ) {
         when {
             icon != null -> Icon(icon, null, tint = Mui.accent, modifier = Modifier.size(size * 0.4f))
-            logo != null -> MuiLeagueMark(logo, size * 0.66f, fallbackText = league?.short)
+            logo != null -> MuiLeagueMark(logo, size * 0.66f, fallbackText = league?.short, fullSize = size)
             else -> {
                 val text = league?.short?.take(5) ?: label.take(3)
                 MuiText(text, size = if (text.length > 3) (size.value * 0.22f).toInt() else (size.value * 0.28f).toInt(),
@@ -464,10 +501,9 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
 
 /** A league as the design's round badge: its colour, the logo (or its short name) and the name under it. */
 @Composable
-private fun LeagueBubble(league: League?, label: String, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, pinned: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun LeagueBubble(league: League?, label: String, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     MuiFocusBox(modifier, shape = RoundedCornerShape(22.dp), scale = 1f, ring = false, fill = Mui.Raised, onClick = onClick, onLong = onLong) { focused ->
       Box {
-        if (pinned) Icon(Icons.Filled.PushPin, null, tint = Mui.accent, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 12.dp).size(18.dp))
         Column(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -506,7 +542,7 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp) {
             // The crest as it is: full colour, centred, nothing drawn under it.
             SportsLogoImage(url, size, team.name)
         } else {
-            Box(Modifier.fillMaxSize().clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().clip(CircleShape).badgeGradient(c), contentAlignment = Alignment.Center) {
                 MuiText(team.abbr.take(3), size = (size.value / 3.2f).toInt().coerceAtLeast(10), weight = FontWeight.Black)
             }
         }
@@ -529,13 +565,19 @@ private fun channelNameOf(matches: Map<String, List<ChannelMatch>>, ev: SportsEv
 /** A row's title; its sport(s) shown as vector glyphs in the accent colour (never emoji). */
 @Composable
 private fun SectionTitle(text: String, modifier: Modifier = Modifier, sports: List<Sport> = emptyList()) {
+    // The title sits in a container of its own (a rounded tab), in bold, with its sport glyphs inside it.
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        MuiText(text, size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
-        // The sport glyphs always sit after the title, so every row's title starts at the same place.
-        if (sports.isNotEmpty()) {
-            Spacer(Modifier.width(14.dp))
-            sports.take(5).forEach { sp ->
-                Icon(sportVector(sp), null, tint = Mui.accent, modifier = Modifier.padding(end = 8.dp).size(22.dp))
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Mui.Raised).padding(start = 20.dp, end = if (sports.isNotEmpty()) 14.dp else 20.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MuiText(text, size = 22, weight = FontWeight.ExtraBold, modifier = Modifier.weight(1f, fill = false))
+            // The sport glyphs always sit after the title, so every row's title starts at the same place.
+            if (sports.isNotEmpty()) {
+                Spacer(Modifier.width(12.dp))
+                sports.take(5).forEach { sp ->
+                    Icon(sportVector(sp), null, tint = Mui.accent, modifier = Modifier.padding(end = 6.dp).size(22.dp))
+                }
             }
         }
     }
@@ -564,10 +606,10 @@ private fun LeagueTile(l: League, onClick: () -> Unit) {
     MuiFocusBox(Modifier.size(width = 182.dp, height = 74.dp), shape = RoundedCornerShape(18.dp), scale = 1f, glow = true, onClick = onClick) { _ ->
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                .background(base),
+                .badgeGradient(base),
             contentAlignment = Alignment.Center,
         ) {
-            if (logo != null) MuiLeagueMark(logo, 44.dp, fallbackText = l.short)
+            if (logo != null) MuiLeagueMark(logo, 44.dp, fallbackText = l.short, fullSize = 60.dp)
             else MuiText(l.short, size = 22, weight = FontWeight.Bold, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
         }
     }
@@ -602,7 +644,8 @@ private fun Sections(
     onTable: (String) -> Unit,
 ) {
     val leagueObj = d.league?.let { SportsCatalog.league(it) }
-    val fighting = (leagueObj?.sport ?: Sport.values().firstOrNull { it.name == d.allSport }) == Sport.FIGHTING
+    val pickedSport = leagueObj?.sport ?: Sport.values().firstOrNull { it.name == d.allSport }
+    val fighting = pickedSport == Sport.FIGHTING
     val s = d.sections
     // Fight cards: only the events that start on the picked day. (The feed also lists events that merely
     // run through the day, or come with a midnight placeholder time, which showed up as "12 AM" entries.)
@@ -619,7 +662,8 @@ private fun Sections(
         stringResource(R.string.mui_live_matches) to keep(s.live),
         stringResource(R.string.mui_this_week) to keep(s.weekLong),
         // Soonest first, so the dates read in order.
-        stringResource(R.string.mui_upcoming_events) to keep(s.upcoming).sortedBy { it.startMs },
+        // Soonest first; a game whose start is long past and which never went live is an old one, not upcoming.
+        stringResource(R.string.mui_upcoming_events) to keep(s.upcoming).filter { !it.hasTime || it.startMs >= now - 3 * 3_600_000L }.sortedBy { it.startMs },
         stringResource(R.string.mui_finished) to keep(s.finished),
     ).filter { it.second.isNotEmpty() }
     val circles = d.allSport == Sport.FOOTBALL.name
@@ -635,15 +679,16 @@ private fun Sections(
                 item { LeagueBubble(null, stringResource(R.string.mui_see_all), 106.dp, Modifier.width(146.dp), icon = Icons.Filled.ChevronRight, onClick = onSeeAll) }
             }
         }
-        if (groups.isEmpty() && fighting) {
-            // Nothing on this day: say so, and show what is coming up with its dates.
+        if (groups.isEmpty() && pickedSport != null) {
+            // Nothing of this sport (or league) on this day: say so, and show what is coming up with its dates.
+            // Only its own events: never another sport's games from My Sports.
             val upcoming = allEvents.filter { ev ->
-                SportsCatalog.league(ev.leagueId)?.sport == Sport.FIGHTING && (leagueObj == null || ev.leagueId == leagueObj.id) &&
+                SportsCatalog.league(ev.leagueId)?.sport == pickedSport && (leagueObj == null || ev.leagueId == leagueObj.id) &&
                     ev.startMs >= dayRange.second && ev.state != GameState.POST
             }.sortedBy { it.startMs }.take(12)
             item(key = "no-fights") {
-                Column {
-                    MuiText("No ${leagueObj?.name ?: "fight"} matches", size = 22, weight = FontWeight.Bold)
+                Column(Modifier.padding(top = 8.dp)) {
+                    MuiText("No ${leagueObj?.name ?: pickedSport.label} matches", size = 22, weight = FontWeight.Bold)
                     MuiText(
                         dateFmt.format(Date(dayRange.first + 12 * 3_600_000L)) + " · " +
                             if (upcoming.isEmpty()) stringResource(R.string.mui_nothing_scheduled) else stringResource(R.string.mui_coming_up),
@@ -724,7 +769,7 @@ private fun MyRows(
     LazyColumn(Modifier.fillMaxSize().glowRoom(), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = GLOW_ROOM, bottom = 60.dp)) {
         item(key = "followed") {
             LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
-                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp), pinned = l.id in follows.pins, onLong = { onMoveLeague(l) }) { onLeague(l) } }
+                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp), onLong = { onMoveLeague(l) }) { onLeague(l) } }
                 item { LeagueBubble(null, stringResource(R.string.mui_follow_more), 106.dp, Modifier.width(146.dp), icon = Icons.Filled.Add, onClick = onFollow) }
             }
         }
@@ -754,9 +799,11 @@ private fun MyRows(
             Column {
                 SectionTitle(row.title, sports = sportsOf(row.events).let { if (row.kind == com.nuvio.tv.livetv.sports.SportsRow.Kind.UPCOMING) it else it.take(1) })
                 Spacer(Modifier.height(10.dp))
-                val state = rememberLazyListState(initialFirstVisibleItemIndex = row.startIndex)
-                LazyRow(Modifier.glowRoom(), state = state, horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
-                    items(row.events, key = { it.id }) { ev ->
+                // The row starts at the game that is on or next: the games before it (the timeline's past) are not
+                // in the row, so there is no scrolling back into old matches.
+                val ahead = remember(row.events, row.startIndex) { row.events.drop(row.startIndex.coerceIn(0, row.events.size)).ifEmpty { row.events.takeLast(1) } }
+                LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
+                    items(ahead, key = { it.id }) { ev ->
                         MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(267.dp), reminded = ev.id in reminders) { onOpen(ev) }
                     }
                 }
@@ -1229,7 +1276,7 @@ private fun MuiLeagues(
             item(key = "s:${sport.name}") {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)) {
                     MuiText(if (sportName != null) "All ${sport.label.lowercase()} leagues" else sport.label, size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    MuiText(stringResource(R.string.mui_hold_ok_to_pin_a_league_to_the_top_bar), size = 16, color = Mui.Dim)
+                    MuiText("Hold OK on a league for its options", size = 16, color = Mui.Dim)
                 }
             }
             val rows = leagues.chunked(7)
@@ -1242,7 +1289,7 @@ private fun MuiLeagues(
                         }
                         Row(Modifier.fillMaxWidth().padding(end = 48.dp)) {
                             row.forEach { l ->
-                                LeagueBubble(l, l.name, 92.dp, Modifier.weight(1f), pinned = l.id in follows.pins, onLong = { onMenu(l) }) { onOpen(l) }
+                                LeagueBubble(l, l.name, 92.dp, Modifier.weight(1f), onLong = { onMenu(l) }) { onOpen(l) }
                             }
                             repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -1264,7 +1311,9 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
     if (l == null) {
         val order = remember(settings) { SportsCatalog.sportsOrder(settings) }
         val groups = remember(settings, follows) {
-            vm.repo.activeLeagues(settings, follows).filter { it.espnPath != null }.groupBy { it.sport }.toList()
+            // Every league that has data, not only the ones shown for your region (AFCON, the Algerian league...):
+            // following a team of one, or pinning it, switches it on.
+            vm.repo.allEspnLeagues().groupBy { it.sport }.toList()
                 .sortedBy { order.indexOf(it.first).let { i -> if (i < 0) 99 else i } }
         }
         MuiMenu(
@@ -1286,7 +1335,7 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
         title = l.name, subtitle = stringResource(R.string.mui_tap_a_team_to_follow_it), onClose = { league = null }, wide = true,
         items = buildList {
             val pinned = l.id in follows.pins
-            add(MuiItem(if (pinned) "Unpin ${l.short} from the top bar" else "Pin ${l.short} (follow every game)", selected = pinned) { vm.repo.togglePin(l.id) })
+            add(MuiItem(if (pinned) "Unpin ${l.short}" else "Pin ${l.short} (follow every game)", selected = pinned) { vm.repo.togglePin(l.id) })
             val list = teams
             if (list == null) add(MuiItem(stringResource(R.string.mui_loading_teams), header = true))
             list?.forEach { t ->

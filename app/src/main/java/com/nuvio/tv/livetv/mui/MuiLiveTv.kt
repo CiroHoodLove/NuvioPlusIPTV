@@ -203,21 +203,11 @@ internal fun MuiLiveTvScreen(
         full = true
     }
 
-    // Back (the key, or the bar's Back button) returns to Sports when the game was opened from there. OK, which
-    // quits full screen, opens the channel list on the channel instead (its category, the row, still playing);
-    // Back on the categories there then goes to Sports. The same for every sport.
+    // Leaving full screen, by Back or by OK, always lands in Live TV: the channel list opens on the channel that is
+    // playing (its category selected, its row selected), also for a game that was opened from Sports. The way back
+    // to Sports is then the navigation bar. (The same for every sport.)
     fun exitFull(viaBack: Boolean) {
-        // Going back to Sports: the picture stays full screen and black while the page changes,
-        // so the channel list never flashes in between.
-        if (viaBack && com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
-            onReturnToSports()
-            screenScope.launch {
-                // If the page did not change (it normally leaves this screen well before), do not stay stuck.
-                delay(1_500)
-                full = false
-            }
-            return
-        }
+        com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
         full = false
         val recordingReturn = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
         if (recordingReturn != null || vm.catchup.value?.recordingId != null) {
@@ -332,7 +322,6 @@ internal fun MuiLiveTvScreen(
                     onChannelMenu = { channelMenu = it },
                     onWatch = { ch -> if (pb.channelKey != ch.key) vm.preview(ch); goFull() },
                     onMounted = { focusKey = playing?.key; groupFocusTick++ },
-                    onBackToSports = { if (com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) onReturnToSports() },
                     onPreviewRect = { previewRect = it },
                 )
             }
@@ -458,7 +447,6 @@ private fun MuiBrowse(
     onChannelMenu: (LiveChannel) -> Unit,
     onWatch: (LiveChannel) -> Unit,
     onMounted: () -> Unit,
-    onBackToSports: () -> Unit,
     onPreviewRect: (Rect) -> Unit,
 ) {
     val channelReq = remember { FocusRequester() }
@@ -603,10 +591,6 @@ private fun MuiBrowse(
     }
 
     // Back inside the channel list (or the preview) goes to the categories; Back there does what it always did.
-    // On the categories, when the game was opened from Sports: Back returns there (after quitting full screen with OK).
-    BackHandler(enabled = tab == 0 && groupsHasFocus && com.nuvio.tv.livetv.sports.SportsLaunch.isWatchingFromSports) {
-        onBackToSports()
-    }
     BackHandler(enabled = tab == 0 && cardsHasFocus && !groupsHasFocus) {
         scope.launch {
             val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }

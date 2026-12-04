@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -444,12 +445,16 @@ private fun BarHeader(
         }
         Column(Modifier.weight(0.46f)) {
             val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
+            val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
+            // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,
+            // only the title next to it is.
+            val tw = timeWidth(listOf(curTime, nextTime, if (use24h) "00:00" else "12:59 PM"), if (stacked) 17 else 19)
             if (stacked) {
-                StackedLine(curTime, live = true, title = title, dim = false)
-                if (next != null) StackedLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true)
+                StackedLine(curTime, live = true, title = title, dim = false, timeWidth = tw)
+                if (next != null) StackedLine(nextTime, live = false, title = next.title, dim = true, timeWidth = tw)
             } else {
-                InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null)
-                if (next != null) InlineLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true, showTag = true)
+                InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null, timeWidth = tw)
+                if (next != null) InlineLine(nextTime, live = false, title = next.title, dim = true, showTag = true, timeWidth = tw)
             }
         }
         // The guide (EPG) of what is on: when it started and ends, and how long is left.
@@ -475,24 +480,36 @@ private fun ChannelName(channel: LiveChannel?, modifier: Modifier) {
     }
 }
 
-/** The time column has a fixed width so LIVE and NEXT line up under each other, whatever the times are. */
-private val TIME_COLUMN = 64.dp
+/**
+ * The width a column of times needs: the widest of [samples] measured at [size] (so LIVE and NEXT line up under each
+ * other, and no time, with its AM or PM, is ever cut).
+ */
+@Composable
+private fun timeWidth(samples: List<String>, size: Int): androidx.compose.ui.unit.Dp {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(samples, size, density) {
+        val style = androidx.compose.ui.text.TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
+        val px = samples.filter { it.isNotEmpty() }.maxOf { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width }
+        with(density) { px.toDp() } + 10.dp
+    }
+}
 
 @Composable
-private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean) {
+private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean, timeWidth: androidx.compose.ui.unit.Dp) {
     // Time, then LIVE (or NEXT), then the title: left aligned in the middle slot, the title takes what is left.
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.width(TIME_COLUMN))
+        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, maxLines = 1, modifier = Modifier.width(timeWidth))
         Box(Modifier.width(66.dp)) { if (showTag) { if (live) MuiLiveTag() else MuiNextTag() } }
         MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun StackedLine(time: String, live: Boolean, title: String, dim: Boolean) {
+private fun StackedLine(time: String, live: Boolean, title: String, dim: Boolean, timeWidth: androidx.compose.ui.unit.Dp) {
     Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(TIME_COLUMN), horizontalAlignment = Alignment.CenterHorizontally) {
-            MuiText(time, size = 17, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
+        Column(Modifier.width(timeWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+            MuiText(time, size = 17, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, maxLines = 1)
             Spacer(Modifier.height(3.dp))
             if (live) MuiLiveTag() else MuiNextTag()
         }

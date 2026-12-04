@@ -115,7 +115,9 @@ internal object SportsPageLists {
         val order = SportsCatalog.sportsOrder(settings)
         val allSports = dayEvents.mapNotNull { SportsCatalog.league(it.leagueId)?.sport }.distinct()
             .sortedBy { order.indexOf(it).let { i -> if (i < 0) 99 else i } }
-        val allSport = q.allSportPick?.takeIf { p -> allSports.any { it.name == p } }
+        // The sport picked in the top bar stays the picked one on a day it has no games: its page then says so
+        // (it used to fall back to every sport, which showed unrelated football under "UFC").
+        val allSport = q.allSportPick?.takeIf { p -> Sport.values().any { it.name == p } }
         // All Events with a sport picked: that sport's leagues for the league row (ones with games
         // this day first, then the rest, each in your league order), and the one picked.
         val sportLeagues = if (q.chip == CHIP_ALL && leagueView == null && allSport != null) {

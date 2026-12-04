@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -2092,7 +2093,12 @@ private fun LegacySidebarScaffold(
             } else {
                 NuvioTheme.spacing.none
             },
-            animationSpec = tween(NuvioMotion.tokens.durations.medium),
+            // No slide while Live TV goes to / comes back from full screen: the page must not jump sideways.
+            animationSpec = if (liveTvFullscreen || com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending) {
+                snap()
+            } else {
+                tween(NuvioMotion.tokens.durations.medium)
+            },
             label = "forkPageInset"
         )
         Box(
@@ -2774,12 +2780,18 @@ private fun ModernSidebarScaffold(
                     )
                 }
             }
+        }
 
-            if (
-                !sidebarCollapsed &&
-                sidebarShowCollapsedPill &&
-                selectedDrawerRoute != Screen.Search.route
-            ) {
+        // Live TV fork: the pill stays composed while Live TV is full screen (drawn at alpha 0), so it never
+        // has to be rebuilt, re-measured or re-animated when full screen ends and it can't come back elsewhere.
+        if (
+            currentRoute in rootRoutes &&
+            !sidebarCollapsed &&
+            sidebarShowCollapsedPill &&
+            selectedDrawerRoute != Screen.Search.route
+        ) {
+            val pillHiddenForFullscreen = !showSidebar
+            run {
                 CollapsedSidebarPill(
                     label = selectedDrawerItem.pillLabel ?: selectedDrawerItem.label,
                     iconRes = selectedDrawerItem.iconRes,
@@ -2798,16 +2810,18 @@ private fun ModernSidebarScaffold(
                         }
                         .graphicsLayer {
                             val progress = sidebarExpandProgress
-                            alpha = 1f - progress
+                            alpha = if (pillHiddenForFullscreen) 0f else 1f - progress
                             val s = 0.9f + (0.1f * (1f - progress))
                             scaleX = s
                             scaleY = s
                             transformOrigin = TransformOrigin(0f, 0f)
                         },
                     onExpand = {
-                        isSidebarExpanded = true
-                        sidebarCollapsePending = false
-                        pendingSidebarFocusRequest = true
+                        if (!pillHiddenForFullscreen) {
+                            isSidebarExpanded = true
+                            sidebarCollapsePending = false
+                            pendingSidebarFocusRequest = true
+                        }
                     }
                 )
             }
