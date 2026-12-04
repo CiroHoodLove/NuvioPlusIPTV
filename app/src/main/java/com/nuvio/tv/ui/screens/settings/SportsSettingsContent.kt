@@ -186,6 +186,17 @@ fun SportsSettingsContent(
                             onClick = { dialog = "scoreDelay" }
                         )
                     }
+                    if (com.nuvio.tv.livetv.ui.ModernLook.on) SettingsActionRow(
+                        title = "Artwork API Key (TheSportsDB)",
+                        subtitle = "Posters for UFC, tennis and other events come from TheSportsDB. Paste your own free key from thesportsdb.com. Empty: this build's key, or the shared demo key (slow, shared by everyone)",
+                        value = when {
+                            s.tsdbKey.isBlank() -> "Not set"
+                            s.tsdbKey.length <= 4 -> "Set"
+                            else -> "••••" + s.tsdbKey.takeLast(3)
+                        },
+                        leadingIcon = Icons.Default.Public,
+                        onClick = { dialog = "tsdbKey" }
+                    )
                     SettingsToggleRow(
                         "Score on the Info Bar",
                         "Shows the live score on Live TV's info bar while you watch a game",
@@ -368,6 +379,14 @@ fun SportsSettingsContent(
             selectedValue = s.scoreDelaySeconds,
             onOptionSelected = { v -> update { it.copy(scoreDelaySeconds = v) }; close() },
             onDismiss = close
+        )
+        "tsdbKey" -> com.nuvio.tv.livetv.ui.TextInputDialog(
+            title = "TheSportsDB API key",
+            initial = s.tsdbKey,
+            hint = "Your key (leave empty to use the default)",
+            confirmLabel = "Save",
+            onDismiss = close,
+            onConfirm = { v -> update { it.copy(tsdbKey = v.trim()) }; close() }
         )
         "remind" -> SettingsSingleChoiceDialog(
             title = "Remind me",

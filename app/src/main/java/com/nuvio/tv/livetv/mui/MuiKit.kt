@@ -134,6 +134,8 @@ internal object Mui {
     val LiveBg = Color(0xFF3F2427)
     val Star = Color(0xFFF5B041)
     val Scrim = Color(0xCC000000)
+    /** The satin veil over a page while a drawer is in front of it: dims it, never hides it. */
+    val Veil = Color(0x8C000000)
 
     /** The Appearance accent (white on the white theme). */
     val accent: Color get() = accentColor
@@ -335,6 +337,36 @@ internal fun MuiText(
     )
 }
 
+/**
+ * A long press opens a menu while OK is still held. The held key keeps repeating into the menu and
+ * its release arrives there too, which used to click the menu's first button. After a long press
+ * fires, every OK down that is a repeat of that same hold, and the release, are swallowed; the
+ * next fresh press (a gap longer than a key-repeat interval) works normally.
+ */
+internal object MuiOkGuard {
+    private var awaitingRelease = false
+    private var lastDownAt = 0L
+
+    fun longFired() { awaitingRelease = true; lastDownAt = android.os.SystemClock.uptimeMillis() }
+
+    /** True when this OK key-down belongs to the hold that opened a menu and must be ignored. */
+    fun swallowDown(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        val gap = now - lastDownAt
+        lastDownAt = now
+        if (!awaitingRelease) return false
+        if (gap > 700L) { awaitingRelease = false; return false }
+        return true
+    }
+
+    /** True when this OK release ends that hold and must not click anything. */
+    fun swallowUp(): Boolean {
+        if (!awaitingRelease) return false
+        awaitingRelease = false
+        return true
+    }
+}
+
 private class PressState {
     var down = false
     var fired = false
@@ -407,6 +439,7 @@ internal fun MuiFocusBox(
                 if (!ok || (click == null && long == null)) return@onKeyEvent false
                 when (e.type) {
                     KeyEventType.KeyDown -> {
+                        if (MuiOkGuard.swallowDown()) return@onKeyEvent true
                         if (!rep.isRepeat(e.key)) {
                             press.down = true
                             press.fired = false
@@ -416,6 +449,7 @@ internal fun MuiFocusBox(
                                     delay(Mui.LONG_PRESS_MS)
                                     if (press.down && !press.fired) {
                                         press.fired = true
+                                        MuiOkGuard.longFired()
                                         long?.invoke()
                                     }
                                 }
@@ -428,6 +462,7 @@ internal fun MuiFocusBox(
                         val was = press.down
                         press.down = false
                         press.job?.cancel()
+                        if (MuiOkGuard.swallowUp()) return@onKeyEvent true
                         if (was && !press.fired) click?.invoke()
                         was
                     }
@@ -573,7 +608,14 @@ private fun logoInitials(name: String): String {
 }
 
 @Composable
-internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", dot: Boolean = false, solid: Boolean = false) {
+internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", dot: Boolean = false, solid: Boolean = false, pill: Boolean = false) {
+    if (pill) {
+        // The match card's tag: a small solid red pill, white text.
+        Box(modifier.clip(RoundedCornerShape(50)).background(Color(0xFFE0262D)).padding(horizontal = 9.dp, vertical = 2.dp)) {
+            MuiText(text, size = 12, weight = FontWeight.Black, color = Color.White)
+        }
+        return
+    }
     Row(
         modifier.clip(RoundedCornerShape(6.dp)).background(if (solid) Color(0xCC000000) else Mui.LiveBg).padding(horizontal = 9.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,

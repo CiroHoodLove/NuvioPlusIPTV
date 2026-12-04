@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PushPin
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -227,8 +228,9 @@ internal fun MuiSportsScreen(
         // Design frame: the same start margin as Live TV, pills 27 from the top. Nothing is padded on the right
         // for the card rows: they run to the edge of the screen so you can see there is more to scroll to.
         Column(Modifier.fillMaxSize().muiKeySound().background(Mui.Bg).muiTopBarInset(reserveNavPill, 27.dp, 50.dp).padding(start = MuiMargin).muiHoldLeftStopsAtEdge()) {
-          // While a game's drawer is open the page behind it is not shown (it keeps its place, and comes back as it was).
-          Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (drawer != null) 0f else 1f }) {
+          // While a game's drawer is open the page behind it stays in place (and comes back as it was), seen
+          // through a soft dark veil (see MuiMatchDrawer) so the drawer reads as the thing in front.
+          Box(Modifier.fillMaxSize()) {
           Column(Modifier.fillMaxSize()) {
             // ---- top bar: it starts after the navigation pill's measured edge and the clock keeps its own room
             Row(Modifier.fillMaxWidth().height(50.dp).muiNavPillInset(reserveNavPill, MuiMargin), verticalAlignment = Alignment.CenterVertically) {
@@ -256,8 +258,8 @@ internal fun MuiSportsScreen(
             Spacer(Modifier.height(24.dp))
 
             when (view) {
-                "tables" -> MuiTables(vm, tableLeague, follows) { tableLeague = it }
-                "leagues" -> MuiLeagues(vm, settings, follows, sportPick,
+                "tables" -> MuiTables(vm, tableLeague, follows, onMenu = { moveLeague = it }) { tableLeague = it }
+                "leagues" -> MuiLeagues(vm, settings, follows, sportPick, onMenu = { moveLeague = it },
                     onOpen = { l -> chipSaved = CHIP_ALL; sportPick = l.sport.name; leaguePick = l.id; view = "home" })
                 else -> {
                     if (chip != CHIP_MINE) DayPills(vm.repo, day) { day = it }
@@ -331,6 +333,16 @@ internal fun MuiSportsScreen(
             canBack = i > 0, canForward = i in 0 until ids.lastIndex,
             onMove = { delta -> moveLeagueRow(vm, lg.id, delta) },
             onClose = { moveLeague = null },
+            extra = listOf(
+                // Pinning is explicit here (the same list as My Sports and Tables): say what it did.
+                if (lg.id in follows.pins) MuiItem("Unpin ${lg.short}", hint = "Takes it out of My Sports and Tables", icon = Icons.Filled.PushPin) {
+                    vm.repo.togglePin(lg.id); LiveTvNotice.show("${lg.short} unpinned"); moveLeague = null
+                } else if (lg.id in follows.leagues) MuiItem("Stop following ${lg.short}", hint = "Takes it out of My Sports and Tables", icon = Icons.Filled.VisibilityOff) {
+                    vm.repo.toggleLeague(lg.id); LiveTvNotice.show("${lg.short} removed"); moveLeague = null
+                } else if (i < 0) MuiItem("Pin ${lg.short}", hint = "Shows it in My Sports and Tables", icon = Icons.Filled.PushPin) {
+                    vm.repo.togglePin(lg.id); LiveTvNotice.show("${lg.short} pinned"); moveLeague = null
+                } else MuiItem("${lg.short} comes from a team you follow", hint = "Unfollow the team to remove it", icon = Icons.Filled.Star) { },
+            ),
         )
     }
 
@@ -427,21 +439,20 @@ private fun sportVector(sp: Sport): ImageVector = when (sp) {
     else -> Icons.Filled.EmojiEvents
 }
 
-/** The round league badge: its official colour (lighter towards the bottom), a white mark, the name under it. */
+/** The round league badge: its official colour, flat from top to bottom, a white logo, the name under it. */
 @Composable
 private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, label: String = "") {
     val base = officialLeagueColor(league)
     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
     Box(
         Modifier.size(size).clip(CircleShape).background(
-            if (icon != null || league == null) Brush.verticalGradient(listOf(Mui.Raised, Mui.Raised))
-            else Brush.verticalGradient(listOf(base, lighter(base)))
+            if (icon != null || league == null) Mui.Raised else base
         ),
         contentAlignment = Alignment.Center,
     ) {
         when {
             icon != null -> Icon(icon, null, tint = Mui.accent, modifier = Modifier.size(size * 0.4f))
-            logo != null -> MuiLeagueMark(logo, size * 0.6f, fallbackText = league?.short)
+            logo != null -> MuiLeagueMark(logo, size * 0.66f, fallbackText = league?.short)
             else -> {
                 val text = league?.short?.take(5) ?: label.take(3)
                 MuiText(text, size = if (text.length > 3) (size.value * 0.22f).toInt() else (size.value * 0.28f).toInt(),
@@ -453,8 +464,10 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
 
 /** A league as the design's round badge: its colour, the logo (or its short name) and the name under it. */
 @Composable
-private fun LeagueBubble(league: League?, label: String, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun LeagueBubble(league: League?, label: String, size: Dp, modifier: Modifier = Modifier, icon: ImageVector? = null, pinned: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     MuiFocusBox(modifier, shape = RoundedCornerShape(22.dp), scale = 1f, ring = false, fill = Mui.Raised, onClick = onClick, onLong = onLong) { focused ->
+      Box {
+        if (pinned) Icon(Icons.Filled.PushPin, null, tint = Mui.accent, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 12.dp).size(18.dp))
         Column(
             Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -467,12 +480,13 @@ private fun LeagueBubble(league: League?, label: String, size: Dp, modifier: Mod
                     maxLines = 2, align = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
+      }
     }
 }
 
 @Composable
-private fun LeagueCircle(text: String, league: League?, selected: Boolean, onClick: () -> Unit) {
-    MuiFocusBox(Modifier.size(56.dp), shape = CircleShape, scale = 1f, onClick = onClick) { focused ->
+private fun LeagueCircle(text: String, league: League?, selected: Boolean, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    MuiFocusBox(Modifier.size(56.dp), shape = CircleShape, scale = 1f, onClick = onClick, onLong = onLong) { focused ->
         Box(
             Modifier.fillMaxSize()
                 .drawBehind { if (selected && !focused) drawCircle(Mui.accent, radius = size.minDimension / 2f + 2.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx())) },
@@ -489,8 +503,7 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val url = team.logo
         if (!url.isNullOrBlank()) {
-            // A soft dark copy just under the crest, so it never melts into a card of its own colour.
-            MuiLeagueMark(url, size, Modifier.offset(y = 3.dp), tint = Color.Black.copy(alpha = 0.45f), symbolOnly = false)
+            // The crest as it is: full colour, centred, nothing drawn under it.
             SportsLogoImage(url, size, team.name)
         } else {
             Box(Modifier.fillMaxSize().clip(CircleShape).background(c), contentAlignment = Alignment.Center) {
@@ -503,19 +516,11 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp) {
 // ------------------------------------------------------------------ the games
 
 /**
- * The design's game gradient: the two team colours blend smoothly across the card (no dark band
- * in the middle), a little darker along the top and the bottom.
+ * The design's game gradient: the first colour on the left, the second on the right, blending smoothly across,
+ * the same from top to bottom (nothing lighter or darker at an edge), both colours deep and saturated.
  */
 internal fun Modifier.sportsGradient(c1: Color, c2: Color): Modifier = drawBehind {
-    val w = size.width
-    val h = size.height
-    drawRect(
-        Brush.linearGradient(
-            listOf(lerp(c1, Color.Black, 0.12f), lerp(c2, Color.Black, 0.12f)),
-            start = Offset(0f, h * 0.45f), end = Offset(w, h * 0.55f),
-        )
-    )
-    drawRect(Brush.verticalGradient(colorStops = arrayOf(0f to Color.Black.copy(alpha = 0.4f), 0.5f to Color.Transparent, 0.78f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f))))
+    drawRect(Brush.horizontalGradient(listOf(deepen(c1), deepen(c2)), startX = 0f, endX = size.width))
 }
 
 private fun channelNameOf(matches: Map<String, List<ChannelMatch>>, ev: SportsEvent): String? =
@@ -559,10 +564,10 @@ private fun LeagueTile(l: League, onClick: () -> Unit) {
     MuiFocusBox(Modifier.size(width = 182.dp, height = 74.dp), shape = RoundedCornerShape(18.dp), scale = 1f, glow = true, onClick = onClick) { _ ->
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                .background(Brush.verticalGradient(listOf(base, lighter(base)))),
+                .background(base),
             contentAlignment = Alignment.Center,
         ) {
-            if (logo != null) MuiLeagueMark(logo, 38.dp, fallbackText = l.short)
+            if (logo != null) MuiLeagueMark(logo, 44.dp, fallbackText = l.short)
             else MuiText(l.short, size = 22, weight = FontWeight.Bold, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
         }
     }
@@ -719,7 +724,7 @@ private fun MyRows(
     LazyColumn(Modifier.fillMaxSize().glowRoom(), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = GLOW_ROOM, bottom = 60.dp)) {
         item(key = "followed") {
             LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
-                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp), onLong = { onMoveLeague(l) }) { onLeague(l) } }
+                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp), pinned = l.id in follows.pins, onLong = { onMoveLeague(l) }) { onLeague(l) } }
                 item { LeagueBubble(null, stringResource(R.string.mui_follow_more), 106.dp, Modifier.width(146.dp), icon = Icons.Filled.Add, onClick = onFollow) }
             }
         }
@@ -785,7 +790,7 @@ internal fun MuiMatchCard(
     val two = sides.size == 2
     val official = officialLeagueColor(league)
     val c1 = if (two) rememberTeamPaint(sides[0].team) else official
-    val c2 = if (two) rememberTeamPaint(sides[1].team) else lighter(official, 0.18f)
+    val c2 = if (two) rememberTeamPaint(sides[1].team) else companion(official)
     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
     val caption = if (two) "${sides[0].team.name} ${if (sport.homeFirst) "vs" else "at"} ${sides[1].team.name}" else ev.title
     // Games on another day than today say which day ("Sat 6 Dec · 8:00 PM"), so a card is never just a bare time
@@ -826,16 +831,16 @@ internal fun MuiMatchCard(
                     // A soft shade at the top keeps the LIVE tag and the league mark readable on any picture.
                     Box(Modifier.fillMaxWidth().height(58.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))))
                 } else if (focused && ModernPrefs.cardGradient && ModernPrefs.scaleOn) MeshGlow(c1, c2)
-                if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(12.dp))
+                if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(12.dp), pill = true)
                 if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp))
                 // The league mark: white, symbol only, centred at the top.
-                if (logo != null) MuiLeagueMark(logo, 26.dp, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), fallbackText = league?.short)
+                if (logo != null) MuiLeagueMark(logo, 28.dp, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), fallbackText = league?.short)
                 else if (league != null) MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
                 if (showImage) Unit
                 else if (two) {
                     Row(Modifier.fillMaxSize().padding(top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[0].team, 78.dp) }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[1].team, 78.dp) }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[0].team, 92.dp) }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[1].team, 92.dp) }
                     }
                 } else {
                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 34.dp), verticalArrangement = Arrangement.Center) {
@@ -978,6 +983,7 @@ private fun MuiMatchDrawer(
     val vod by vm.repo.vodMatches.collectAsStateWithLifecycle()
     val vids by vm.repo.videoMatches.collectAsStateWithLifecycle()
     val follows by vm.follows.collectAsStateWithLifecycle()
+    val sportsSettings by vm.settings.collectAsStateWithLifecycle()
     DisposableEffect(ev.id) {
         vm.repo.openGame(ev)
         onDispose { vm.repo.closeGame(ev.id) }
@@ -1014,7 +1020,7 @@ private fun MuiMatchDrawer(
     // "Follow <team>" buttons at the bottom: Left from the last channel row goes to them.
     val followReq = remember { FocusRequester() }
     MuiScale {
-    Box(Modifier.fillMaxSize().background(Mui.Bg).muiSideKeysInside()) {
+    Box(Modifier.fillMaxSize().background(Mui.Veil).muiSideKeysInside()) {
         LazyColumn(
             Modifier.align(Alignment.CenterEnd).graphicsLayer { translationX = slide.value * size.width }
                 .fillMaxHeight().width(610.dp)
@@ -1031,7 +1037,7 @@ private fun MuiMatchDrawer(
                     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
                     Box(Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(22.dp)).sportsGradient(c1, c2)) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                            MuiTeamLogo(sides[0].team, 70.dp)
+                            MuiTeamLogo(sides[0].team, 84.dp)
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (ev.state == GameState.LIVE) MuiLiveTag(text = listOf("LIVE", ev.status).filter { !it.isNullOrBlank() }.joinToString(" · "))
                                 else if (ev.state == GameState.PRE) MuiText(startLabel(ev, use24h), size = 17, weight = FontWeight.SemiBold, color = Color(0xFFE6E8EC))
@@ -1045,7 +1051,7 @@ private fun MuiMatchDrawer(
                                     MuiText(league?.name ?: "", size = 17, weight = FontWeight.SemiBold)
                                 }
                             }
-                            MuiTeamLogo(sides[1].team, 70.dp)
+                            MuiTeamLogo(sides[1].team, 84.dp)
                         }
                     }
                 } else EventHero(art)
@@ -1083,9 +1089,22 @@ private fun MuiMatchDrawer(
                         })
                     }
                 }
-                // What "Reminder on" means, in one quiet line (the popup itself comes a minute before).
+                // What "Reminder on" means, in one quiet line: exactly when it will remind you.
                 if (reminded && ev.state == GameState.PRE) {
-                    MuiText(stringResource(R.string.mui7_reminder_hint), size = 15, color = Mui.Dim, modifier = Modifier.padding(top = 8.dp, start = 6.dp))
+                    val lead = sportsSettings.remindMinutes.coerceAtLeast(0)
+                    val at = ev.startMs - lead * 60_000L
+                    val sameDay = remember(at) {
+                        val c = java.util.Calendar.getInstance().apply { timeInMillis = at }
+                        val n = java.util.Calendar.getInstance()
+                        c.get(java.util.Calendar.YEAR) == n.get(java.util.Calendar.YEAR) && c.get(java.util.Calendar.DAY_OF_YEAR) == n.get(java.util.Calendar.DAY_OF_YEAR)
+                    }
+                    val clock = formatClock(at, use24h)
+                    val whenText = if (sameDay) stringResource(R.string.mui8_today_at, clock)
+                        else stringResource(R.string.mui8_day_at, remember(at) { SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(at)) }, clock)
+                    MuiText(
+                        if (lead > 0) stringResource(R.string.mui8_remind_when, whenText, lead) else stringResource(R.string.mui8_remind_at_start, whenText),
+                        size = 15, color = Mui.Dim, modifier = Modifier.padding(top = 8.dp, start = 6.dp),
+                    )
                 }
               }
             }
@@ -1136,6 +1155,7 @@ private fun MuiTables(
     vm: SportsViewModel,
     selected: String?,
     follows: com.nuvio.tv.livetv.sports.SportsFollows,
+    onMenu: (League) -> Unit,
     onSelect: (String) -> Unit,
 ) {
     val leagues = remember(follows) {
@@ -1144,7 +1164,7 @@ private fun MuiTables(
     val current = selected?.takeIf { id -> leagues.any { it.id == id } } ?: leagues.firstOrNull()?.id
     if (leagues.isEmpty()) { Note("No tables for your leagues yet. Follow a league or team first."); return }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 4.dp, end = 48.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        items(leagues, key = { it.id }) { l -> LeagueCircle(l.short, l, current == l.id, onClick = { onSelect(l.id) }) }
+        items(leagues, key = { it.id }) { l -> LeagueCircle(l.short, l, current == l.id, onLong = { onMenu(l) }, onClick = { onSelect(l.id) }) }
     }
     if (current == null) return
     val league = SportsCatalog.league(current)
@@ -1195,6 +1215,7 @@ private fun MuiLeagues(
     settings: com.nuvio.tv.livetv.sports.SportsSettings,
     follows: com.nuvio.tv.livetv.sports.SportsFollows,
     sportName: String?,
+    onMenu: (League) -> Unit,
     onOpen: (League) -> Unit,
 ) {
     val grouped = remember(settings, follows) {
@@ -1221,7 +1242,7 @@ private fun MuiLeagues(
                         }
                         Row(Modifier.fillMaxWidth().padding(end = 48.dp)) {
                             row.forEach { l ->
-                                LeagueBubble(l, l.name, 92.dp, Modifier.weight(1f), onLong = { vm.repo.togglePin(l.id) }) { onOpen(l) }
+                                LeagueBubble(l, l.name, 92.dp, Modifier.weight(1f), pinned = l.id in follows.pins, onLong = { onMenu(l) }) { onOpen(l) }
                             }
                             repeat(7 - row.size) { Spacer(Modifier.weight(1f)) }
                         }

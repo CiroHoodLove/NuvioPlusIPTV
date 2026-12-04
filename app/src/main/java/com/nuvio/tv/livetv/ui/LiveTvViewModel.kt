@@ -1850,6 +1850,24 @@ class LiveTvViewModel @Inject constructor(
     fun canReorder(groupId: String) = groupId != ChannelGroup.SEARCH && groupId != ChannelGroup.RECENT &&
         settings.value.channelSort == ChannelSort.PLAYLIST
 
+    /**
+     * A channel moved one place takes the number of the place it moves to, and the channel it passes takes
+     * the number it leaves (so the numbers keep following the order). Not with "Number channels 1, 2, 3 in
+     * each group", which numbers by position already.
+     */
+    fun swapChannelNumbers(a: LiveChannel, b: LiveChannel) {
+        if (settings.value.sequentialNumbers) return
+        viewModelScope.launch {
+            val all = repository.channels.value
+            val originalA = all.firstOrNull { it.key == a.key }?.number
+            val originalB = all.firstOrNull { it.key == b.key }?.number
+            prefs.setChannelNumbers(mapOf(
+                a.key to b.number.takeIf { it != originalA },
+                b.key to a.number.takeIf { it != originalB },
+            ))
+        }
+    }
+
     fun saveOrder(groupId: String, keys: List<String>) = viewModelScope.launch {
         when {
             groupId == ChannelGroup.FAVORITES -> prefs.setFavoritesOrder(keys)

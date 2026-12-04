@@ -203,10 +203,13 @@ internal fun MuiLiveTvScreen(
         full = true
     }
 
-    fun exitFull() {
-        // Going back to Sports (the game was opened from there): the picture stays full screen and black
-        // while the page changes, so the channel list never flashes in between.
-        if (com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
+    // Back (the key, or the bar's Back button) returns to Sports when the game was opened from there. OK, which
+    // quits full screen, opens the channel list on the channel instead (its category, the row, still playing);
+    // Back on the categories there then goes to Sports. The same for every sport.
+    fun exitFull(viaBack: Boolean) {
+        // Going back to Sports: the picture stays full screen and black while the page changes,
+        // so the channel list never flashes in between.
+        if (viaBack && com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
             onReturnToSports()
             screenScope.launch {
                 // If the page did not change (it normally leaves this screen well before), do not stay stuck.
@@ -238,6 +241,7 @@ internal fun MuiLiveTvScreen(
             com.nuvio.tv.livetv.sports.SportsLaunch.takeCatchup()?.let { c ->
                 vm.channelByKey(c.channelKey)?.let { ch -> vm.playCatchup(ch, c.program) }
             }
+            listWasShown = false // straight into full screen: no earlier list position to keep
             full = true
             return@LaunchedEffect
         }
@@ -290,6 +294,7 @@ internal fun MuiLiveTvScreen(
             // No "back to Sports" here: quitting full screen opens this list on the channel (category, selection, playing).
             com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
             com.nuvio.tv.livetv.sports.SportsLaunch.pickGame(h.eventId, channel.key)
+            listWasShown = false // the list may have shown while the hand-off waited: open it on the channel's own category
             full = true
             com.nuvio.tv.livetv.sports.SportsWatchLaunch.finishSingleHandoff(h, source.currentProfile.value)
         }
@@ -304,6 +309,7 @@ internal fun MuiLiveTvScreen(
                     vm = vm, ui = ui, programs = programs, now = now, use24h = settings.use24HourClock,
                     favorites = user.favorites, playing = playing, videoHeight = pb.videoHeight, tab = tab,
                     qualities = if (settings.showQualityBadges) user.channelQuality else emptyMap(),
+                    guessQuality = settings.showQualityBadges,
                     followKey = channelMenu?.key,
                     followGroup = groupMenu?.id,
                     channelState = channelState, groupState = groupState, reserveNavPill = reserveNavPill,
@@ -326,6 +332,7 @@ internal fun MuiLiveTvScreen(
                     onChannelMenu = { channelMenu = it },
                     onWatch = { ch -> if (pb.channelKey != ch.key) vm.preview(ch); goFull() },
                     onMounted = { focusKey = playing?.key; groupFocusTick++ },
+                    onBackToSports = { if (com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) onReturnToSports() },
                     onPreviewRect = { previewRect = it },
                 )
             }
@@ -357,7 +364,7 @@ internal fun MuiLiveTvScreen(
                     isFavorite = playing?.key in user.favorites,
                     menuOpen = channelMenu != null,
                     barStyle = settings.modernFullBar, use24h = settings.use24HourClock,
-                    onExit = { exitFull() },
+                    onExit = { viaBack -> exitFull(viaBack) },
                     onGuide = { full = false; tab = 1 },
                     onOptions = { channelMenu = it },
                     onOpenSports = onOpenSports,
@@ -421,6 +428,8 @@ private fun MuiBrowse(
     playing: LiveChannel?,
     videoHeight: Int,
     qualities: Map<String, String> = emptyMap(),
+    /** Show the quality a channel's name announces while no played quality is known yet. */
+    guessQuality: Boolean = false,
     /** The channel whose options drawer is open: while it is moved up or down the list follows it. */
     followKey: String? = null,
     /** The category whose options drawer is open: while it is moved the category list follows it. */
@@ -449,6 +458,7 @@ private fun MuiBrowse(
     onChannelMenu: (LiveChannel) -> Unit,
     onWatch: (LiveChannel) -> Unit,
     onMounted: () -> Unit,
+    onBackToSports: () -> Unit,
     onPreviewRect: (Rect) -> Unit,
 ) {
     val channelReq = remember { FocusRequester() }
@@ -537,13 +547,24 @@ private fun MuiBrowse(
         groupState.centerOn(idx, groupRowPx)
         groupCentered = true
     }
-    // OK on a category: once its channels are in, jump to the first one.
+    // OK on a category: once its channels are in, jump to the first one. Also when that category is the one
+    // already selected (nothing loads then, so this runs straight away). The focus is taken BEFORE the request
+    // is cleared: clearing it first restarted this effect and cancelled the focus move half way.
     LaunchedEffect(jumpGroup, ui.selectedGroupId, ui.channels) {
-        if (jumpGroup != null && ui.selectedGroupId == jumpGroup && ui.channels.isNotEmpty()) {
+        val target = jumpGroup ?: return@LaunchedEffect
+        if (ui.selectedGroupId == target && ui.channels.isNotEmpty()) {
+            onFocusKeyUsed() // a stale "focus this channel" would leave the first row without the focus target
             channelState.scrollToItem(0)
+            withFrameNanos { }
+            withFrameNanos { }
+            var landed = false
+            repeat(10) {
+                if (landed || sidebarOpen) return@repeat
+                runCatching { channelReq.requestFocus() }
+                withFrameNanos { }
+                if (browseHasFocus && !groupsHasFocus) landed = true else delay(60)
+            }
             onJumpUsed()
-            delay(60)
-            grab(channelReq)
         }
     }
     LaunchedEffect(jumpGroup) { if (jumpGroup != null) channelState.scrollToItem(0) }
@@ -582,6 +603,10 @@ private fun MuiBrowse(
     }
 
     // Back inside the channel list (or the preview) goes to the categories; Back there does what it always did.
+    // On the categories, when the game was opened from Sports: Back returns there (after quitting full screen with OK).
+    BackHandler(enabled = tab == 0 && groupsHasFocus && com.nuvio.tv.livetv.sports.SportsLaunch.isWatchingFromSports) {
+        onBackToSports()
+    }
     BackHandler(enabled = tab == 0 && cardsHasFocus && !groupsHasFocus) {
         scope.launch {
             val idx = rows.indexOfFirst { (it?.id ?: "") == ui.selectedGroupId }
@@ -702,9 +727,11 @@ private fun MuiBrowse(
                 ) {
                     itemsIndexed(ui.channels, key = { _, c -> c.key }) { i, ch ->
                         val isFirstOrTarget = if (focusKey != null) ch.key == focusKey else ch.key == ui.channels.first().key
+                        // Before it has ever played, the quality its own name or category announces (no network).
+                        val guessedQuality = if (guessQuality) remember(ch.key, ch.name, ch.group) { com.nuvio.tv.livetv.model.QualityGuess.of(ch.name, ch.group) } else null
                         ChannelRow(
                             ch = ch, list = programs[ch.key], now = now,
-                            playing = ch.key == playing?.key, favorite = ch.key in favorites, quality = qualities[ch.key],
+                            playing = ch.key == playing?.key, favorite = ch.key in favorites, quality = qualities[ch.key] ?: guessedQuality,
                             requester = if (isFirstOrTarget) channelReq else null,
                             // The ends of the list are ends: Up on the first and Down on the last channel do nothing
                             // instead of jumping to the tabs or to some category.

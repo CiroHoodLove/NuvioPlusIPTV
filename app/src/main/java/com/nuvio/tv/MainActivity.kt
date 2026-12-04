@@ -463,6 +463,12 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         // Live TV fork: a fresh open of the app (not a rebuild of the same screen), so "Start in
         // Full Screen" runs again even if Android kept the app running in the background.
         if (savedInstanceState == null) com.nuvio.tv.livetv.ui.LiveTvAppOpens.count++
+        // Modern Interface: known before the first frame is composed, so nothing draws in the classic look first.
+        runCatching {
+            val look = com.nuvio.tv.livetv.startup.StartPage.cachedLook(this, com.nuvio.tv.livetv.model.LiveTvSettings())
+            com.nuvio.tv.livetv.ui.ModernLook.on = look.modernInterface
+            com.nuvio.tv.livetv.modern.ModernPrefs.apply(look)
+        }
         // Live TV fork: start reading the saved channel list and guide as the app opens (before
         // any screen, even the profile picker), so Live TV is ready when you get to it.
         lifecycleScope.launch { runCatching { com.nuvio.tv.livetv.startup.LiveTvPreload.start(this@MainActivity) } }
@@ -475,6 +481,7 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                 kotlinx.coroutines.flow.combine(liveTvPreferences.settings, sportsRepository.settings) { st, sp -> st to sp.showInSidebar }
                     .collect { (st, sportsOn) ->
                         com.nuvio.tv.livetv.startup.StartPage.save(this@MainActivity, com.nuvio.tv.livetv.startup.StartPage.routeFor(st, sportsOn))
+                        com.nuvio.tv.livetv.startup.StartPage.saveLook(this@MainActivity, st)
                     }
             }
         }
@@ -1222,7 +1229,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
 
                     val liveTvSettingsFlow = remember { liveTvPreferences.settings }
                     val liveTvSettingsNow = liveTvSettingsFlow
-                        .collectAsState(initial = com.nuvio.tv.livetv.model.LiveTvSettings())
+                        // The first frame already knows the Modern Interface switch (cached on the
+                        // last run), so the classic layout never flashes before the redesign.
+                        .collectAsState(initial = remember { com.nuvio.tv.livetv.startup.StartPage.cachedLook(this@MainActivity, com.nuvio.tv.livetv.model.LiveTvSettings()) })
                         .value
                     // Modern Interface (Settings → Live TV → Look): read by the guide and Sports hub.
                     androidx.compose.runtime.SideEffect { com.nuvio.tv.livetv.ui.ModernLook.on = liveTvSettingsNow.modernInterface }
@@ -2364,8 +2373,11 @@ private fun ModernSidebarScaffold(
         }
     }
 
-    LaunchedEffect(keepFloatingPillExpanded, showSidebar) {
-        if (!showSidebar || keepFloatingPillExpanded) {
+    // Live TV fork: hiding the pill for full screen no longer expands it (it used to, so after leaving
+    // full screen it came back with its label out for three seconds, then shrank again). It returns
+    // exactly as it left.
+    LaunchedEffect(keepFloatingPillExpanded) {
+        if (keepFloatingPillExpanded) {
             isFloatingPillIconOnly = false
         }
     }
@@ -2832,9 +2844,12 @@ private fun CollapsedSidebarPill(
     val pillRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
-            com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue = 0
-            com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = 0
-            com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = 0
+            // Hidden for full screen: keep the measurements, so the screen under it doesn't shift when it returns.
+            if (!com.nuvio.tv.livetv.ui.LiveTvFullscreen.active.value && !com.nuvio.tv.livetv.ui.LiveTvFullscreen.pending) {
+                com.nuvio.tv.livetv.mui.NavChrome.pillEndPx.intValue = 0
+                com.nuvio.tv.livetv.mui.NavChrome.pillBottomPx.intValue = 0
+                com.nuvio.tv.livetv.mui.NavChrome.pillCenterYPx.intValue = 0
+            }
         }
     }
     Row(

@@ -1277,6 +1277,15 @@ class LiveTvPreferences @Inject constructor(
         }
     }
 
+    /** Several channel numbers in one write (a channel moved one place swaps numbers with the one it passes). */
+    suspend fun setChannelNumbers(numbers: Map<String, Int?>) {
+        store.edit { p ->
+            val m = decodeStringMap(p[Keys.channelNumbers]).toMutableMap()
+            for ((key, n) in numbers) if (n == null) m.remove(key) else m[key] = n.toString()
+            p[Keys.channelNumbers] = encodeStringMap(m)
+        }
+    }
+
     suspend fun setGroupName(groupId: String, name: String?) {
         if (groupId.startsWith(com.nuvio.tv.livetv.model.ChannelGroup.CUSTOM_PREFIX)) {
             updateCustomGroups { list -> list.map { if (it.id == groupId && !name.isNullOrBlank()) it.copy(name = name.trim()) else it } }

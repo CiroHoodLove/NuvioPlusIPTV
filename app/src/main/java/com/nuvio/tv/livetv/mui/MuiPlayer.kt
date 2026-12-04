@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.Forward30
@@ -110,7 +111,8 @@ internal fun MuiPlayer(
     menuOpen: Boolean,
     barStyle: String,
     use24h: Boolean,
-    onExit: () -> Unit,
+    /** Leave full screen. `viaBack` is true for the Back key and the bar's Back button, false for OK. */
+    onExit: (viaBack: Boolean) -> Unit,
     onGuide: () -> Unit,
     onOptions: (LiveChannel) -> Unit,
     onOpenSports: () -> Unit = {},
@@ -157,7 +159,7 @@ internal fun MuiPlayer(
     val noLangs = stringResource(R.string.mui7_no_other_langs)
     val actions = remember(channel?.key, isFavorite, audioLabel, pb.isPlaying, hasBackups, sportsChannel, upcomingShow?.startMs) {
         buildList {
-            add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit() })
+            add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit(true) })
             add(BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS })
             add(BarAction("Favorite", if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (isFavorite) Mui.Star else null, true) {
                 channel?.let { vm.toggleFavorite(it) }
@@ -195,7 +197,7 @@ internal fun MuiPlayer(
 
     // Back: hides the info bar at once when it is showing; Back again (bar hidden) leaves full screen.
     BackHandler(enabled = !anyPanel) {
-        if (barVisible) { barVisible = false; option = -1 } else onExit()
+        if (barVisible) { barVisible = false; option = -1 } else onExit(true)
     }
 
     val keyRepeat = remember { MuiKeyRepeat() }
@@ -226,7 +228,7 @@ internal fun MuiPlayer(
                         when {
                             barVisible && option >= 0 -> actions[option].run()
                             barVisible -> barTick++ // OK never hides the bar (that is Back)
-                            System.currentTimeMillis() - enteredAt > 600L -> onExit()
+                            System.currentTimeMillis() - enteredAt > 600L -> onExit(false)
                         }
                     }
                 }
@@ -352,39 +354,75 @@ private fun BarBody(
         Column(Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
             Box(Modifier.padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 14.dp)) {
-                BarHeader(channel, cur, next, title, pb, use24h, logoSize = 56.dp, stacked = true)
+                BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 56.dp, stacked = true)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                actions.forEachIndexed { i, a ->
-                    if (a.qualityBefore && quality != null) { QualityChip(quality); Spacer(Modifier.weight(1f)) }
-                    BarButton(a, i == option, flat = true)
-                    if (i < actions.lastIndex) Spacer(Modifier.weight(1f))
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp)) {
+                val fit = fitBar(actions, option, quality != null, maxWidth.value, 44f, 8f)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (fit.from > 0) Icon(Icons.Filled.ChevronLeft, null, tint = Mui.Dim, modifier = Modifier.size(28.dp))
+                    for (i in fit.from until fit.to) {
+                        val a = actions[i]
+                        if (a.qualityBefore && quality != null) { QualityChip(quality); Spacer(Modifier.weight(1f)) }
+                        BarButton(a, i == option, flat = true, labelOnlyWhenOn = !fit.labelsAll)
+                        if (i < fit.to - 1) Spacer(Modifier.weight(1f))
+                    }
+                    if (fit.to < actions.size) Icon(Icons.Filled.ChevronRight, null, tint = Mui.Dim, modifier = Modifier.size(28.dp))
                 }
             }
         }
         return
     }
     Column {
-        BarHeader(channel, cur, next, title, pb, use24h, logoSize = 60.dp, stacked = false)
+        BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 60.dp, stacked = false)
         Spacer(Modifier.height(16.dp))
         if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
         Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            actions.forEachIndexed { i, a ->
-                if (a.gapBefore) Spacer(Modifier.weight(1f))
-                if (a.qualityBefore && quality != null) QualityPill(quality)
-                BarButton(a, i == option, flat = false)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fit = fitBar(actions, option, quality != null, maxWidth.value, 50f, 10f)
+            val all = fit.from == 0 && fit.to == actions.size
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (fit.from > 0) Icon(Icons.Filled.ChevronLeft, null, tint = Mui.Dim, modifier = Modifier.size(28.dp))
+                for (i in fit.from until fit.to) {
+                    val a = actions[i]
+                    if (a.gapBefore && all) Spacer(Modifier.weight(1f))
+                    if (a.qualityBefore && quality != null) QualityPill(quality)
+                    BarButton(a, i == option, flat = false, labelOnlyWhenOn = !fit.labelsAll)
+                }
+                if (fit.to < actions.size) Icon(Icons.Filled.ChevronRight, null, tint = Mui.Dim, modifier = Modifier.size(28.dp))
             }
         }
     }
 }
 
+/** Which of the bar's buttons are drawn, and whether they all carry their words. */
+private class BarFit(val labelsAll: Boolean, val from: Int, val to: Int)
+
 /**
- * The top of the info bar. The guide lines (time, LIVE, what is playing; below them the next show)
- * sit on the exact centre of the bar whatever the channel's name is: the channel (logo, number, name)
- * takes the space at the side, up to a quarter of the width, and is cut with "…" instead of pushing
- * the middle off-centre.
+ * No button is ever squeezed. Everything is measured against the width the bar really has:
+ * 1) all buttons with their words, 2) else icons only with the picked one carrying its words,
+ * 3) else a window of icons that slides along with the picked button (arrows show there is more).
+ */
+private fun fitBar(actions: List<BarAction>, option: Int, hasQuality: Boolean, availDp: Float, h: Float, gap: Float): BarFit {
+    val n = actions.size
+    fun labelW(a: BarAction) = 70f + a.label.length * 10.5f
+    val q = if (hasQuality) 140f + gap else 0f
+    val gaps = gap * (n - 1)
+    val all = actions.sumOf { (if (it.showLabel) labelW(it) else h).toDouble() }.toFloat() + gaps + q
+    if (all <= availDp) return BarFit(true, 0, n)
+    val extra = if (option in 0 until n && actions[option].showLabel) labelW(actions[option]) - h else 0f
+    if (n * h + gaps + q + extra <= availDp) return BarFit(false, 0, n)
+    val k = ((availDp - (q + extra + 60f) + gap) / (h + gap)).toInt().coerceIn(3, n)
+    val centre = if (option >= 0) option else 0
+    val from = (centre - (k - 1) / 2).coerceIn(0, n - k)
+    return BarFit(false, from, from + k)
+}
+
+/**
+ * The top of the info bar, in three fixed slots (30% / 46% / 24% of the width, like the design):
+ * the channel on the left, LIVE and NEXT in the middle, the guide times of what is on on the right.
+ * The slots never change size, so the middle block stays exactly where it is whatever the title
+ * says: a long title is cut with "…" inside its own slot instead of moving or growing the block.
  */
 @Composable
 private fun BarHeader(
@@ -393,21 +431,18 @@ private fun BarHeader(
     next: EpgProgram?,
     title: String,
     pb: LivePlaybackState,
+    now: Long,
     use24h: Boolean,
     logoSize: androidx.compose.ui.unit.Dp,
     stacked: Boolean,
 ) {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val side = maxWidth * 0.26f
-        Row(
-            Modifier.align(Alignment.CenterStart).widthIn(max = side),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(0.30f), verticalAlignment = Alignment.CenterVertically) {
             MuiLogo(channel?.logo, logoSize, name = channel?.name)
             Spacer(Modifier.width(18.dp))
             ChannelName(channel, Modifier.weight(1f, fill = false))
         }
-        Column(Modifier.align(Alignment.Center).fillMaxWidth(0.46f), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(0.46f)) {
             val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
             if (stacked) {
                 StackedLine(curTime, live = true, title = title, dim = false)
@@ -415,6 +450,17 @@ private fun BarHeader(
             } else {
                 InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null)
                 if (next != null) InlineLine(formatClock(next.startMs, use24h), live = false, title = next.title, dim = true, showTag = true)
+            }
+        }
+        // The guide (EPG) of what is on: when it started and ends, and how long is left.
+        Column(Modifier.weight(0.24f).padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+            if (cur != null && pb.catchupTitle == null) {
+                MuiText(
+                    stringResource(R.string.mui8_ends_at, formatClock(cur.startMs, use24h), formatClock(cur.stopMs, use24h)),
+                    size = 17, weight = FontWeight.SemiBold,
+                )
+                val left = ((cur.stopMs - now) / 60_000L).coerceAtLeast(0L).toInt()
+                MuiText(stringResource(R.string.mui8_min_left, left), size = 15, color = Mui.Dim, modifier = Modifier.padding(top = 3.dp))
             }
         }
     }
@@ -429,31 +475,29 @@ private fun ChannelName(channel: LiveChannel?, modifier: Modifier) {
     }
 }
 
+/** The time column has a fixed width so LIVE and NEXT line up under each other, whatever the times are. */
+private val TIME_COLUMN = 64.dp
+
 @Composable
 private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean) {
-    // Time, then LIVE (or NEXT) beside it, then the title; the whole line is centred.
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
-        Spacer(Modifier.width(12.dp))
-        if (showTag) { if (live) MuiLiveTag() else MuiNextTag(); Spacer(Modifier.width(12.dp)) }
-        MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f, fill = false))
+    // Time, then LIVE (or NEXT), then the title: left aligned in the middle slot, the title takes what is left.
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.width(TIME_COLUMN))
+        Box(Modifier.width(66.dp)) { if (showTag) { if (live) MuiLiveTag() else MuiNextTag() } }
+        MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun StackedLine(time: String, live: Boolean, title: String, dim: Boolean) {
-    Row(Modifier.fillMaxWidth().height(54.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(TIME_COLUMN), horizontalAlignment = Alignment.CenterHorizontally) {
             MuiText(time, size = 17, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text)
             Spacer(Modifier.height(3.dp))
             if (live) MuiLiveTag() else MuiNextTag()
         }
         Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(46.dp).background(Mui.Line))
-        MuiText(title, size = 18, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f, fill = false))
+        MuiText(title, size = 18, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f))
     }
 }
 
@@ -477,12 +521,12 @@ private fun QualityPill(q: String) {
 
 /** One bar button: the focused one turns white (like the design's selected pill). */
 @Composable
-private fun BarButton(a: BarAction, on: Boolean, flat: Boolean) {
+private fun BarButton(a: BarAction, on: Boolean, flat: Boolean, labelOnlyWhenOn: Boolean = false) {
     // The picked button takes the Appearance accent.
     val fg = if (on) Mui.onAccent else Mui.Text
     val tint = if (on) Mui.onAccent else (a.tint ?: Mui.Text)
     val h = if (flat) 44.dp else 50.dp
-    if (!a.showLabel) {
+    if (!a.showLabel || (labelOnlyWhenOn && !on)) {
         val bg = if (on) Mui.accent else if (flat) Color.Transparent else Mui.Raised
         Box(Modifier.size(h).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
             Icon(a.icon, null, tint = tint, modifier = Modifier.size(24.dp))

@@ -58,12 +58,22 @@ internal data class PosterQuery(
     val sport: String?,
     /** Tournaments, tours and fight cards: TheSportsDB dates them by their first day, not today's. */
     val multiDay: Boolean,
+    /** The league's own name ("ATP Tour"), for [leagueFallback]. */
+    val leagueName: String? = null,
+    /**
+     * When no picture of the event itself exists (tennis: TheSportsDB seldom lists single tournaments),
+     * use the league's own poster or fanart, so the card still has a real picture.
+     */
+    val leagueFallback: Boolean = false,
 )
 
 /** Where found (and not found) artwork is kept between runs. */
 internal interface ArtStore {
     fun get(key: String): Entry?
     fun put(key: String, art: EventArt, at: Long)
+
+    /** Forget the "looked, and there is none" entries (a new API key may see more). */
+    fun forgetMissing() {}
 
     /** [art] is [EventArt.NONE] for "looked, and there is none". */
     data class Entry(val art: EventArt, val at: Long)
@@ -86,6 +96,13 @@ internal class PosterEngine(
     private val days = ConcurrentHashMap<String, Pair<Long, List<TsdbEvent>>>()
     private val failedUntil = ConcurrentHashMap<String, Long>()
 
+    /** A new API key: look again at what was not found, and let failed requests be tried at once. */
+    fun reset() {
+        days.clear()
+        failedUntil.clear()
+        store.forgetMissing()
+    }
+
     /** What the cache already knows, with no waiting: a [EventArt] (possibly [EventArt.NONE]), or null if unknown. */
     fun cached(key: String): EventArt? = store.get(key)?.takeIf { fresh(it) }?.art
 
@@ -94,15 +111,21 @@ internal class PosterEngine(
         cached(q.key)?.let { return it.takeIf(EventArt::hasAny) }
         if ((failedUntil[q.key] ?: 0L) > now()) return null
 
-        val day = utcDay(q.startMs)
         val found = ArrayList<TsdbEvent>()
         var reached = true
+        var best: TsdbEvent? = null
 
         if (q.sport != null) {
-            val list = eventsOn(q.sport, day)
-            if (list == null) reached = false else found += list
+            // A fight card is listed under the US date, which can be the day before or after ESPN's UTC one.
+            val offsets = if (q.multiDay) listOf(0, -1, 1) else listOf(0)
+            for (off in offsets) {
+                val list = eventsOn(q.sport, utcDay(q.startMs + off * DAY_MS))
+                if (list == null) { reached = false; continue }
+                found += list
+                best = pick(q, found)
+                if (best != null) break
+            }
         }
-        var best = pick(q, found)
         if (best == null) {
             for (name in searchNames(q)) {
                 val list = network("searchevents.php?e=" + underscored(name))
@@ -113,7 +136,11 @@ internal class PosterEngine(
             }
         }
 
-        val art = best?.art?.takeIf { it.hasAny }
+        var art = best?.art?.takeIf { it.hasAny }
+        if (art == null && q.leagueFallback && q.sport != null && !q.leagueName.isNullOrBlank()) {
+            val leagues = leaguesOf(q.sport)
+            if (leagues == null) reached = false else art = pickLeague(q.leagueName, leagues)?.art?.takeIf { it.hasAny }
+        }
         when {
             art != null -> store.put(q.key, art, now())
             // Only a real answer is remembered as "none". A failed request is simply tried again in a couple of minutes.
@@ -136,6 +163,16 @@ internal class PosterEngine(
         return list
     }
 
+    /** Every league TheSportsDB lists for one sport, with its own poster and fanart. */
+    private suspend fun leaguesOf(sport: String): List<TsdbEvent>? {
+        val key = "L|$sport"
+        days[key]?.takeIf { now() - it.first < LEAGUE_TTL_MS }?.let { return it.second }
+        val list = network("search_all_leagues.php?s=" + underscored(sport)) ?: return null
+        if (days.size > 60) days.clear()
+        days[key] = now() to list
+        return list
+    }
+
     /** One paced request: never two at once, never closer together than [gapMs]. */
     private suspend fun network(path: String): List<TsdbEvent>? = gate.withLock {
         val wait = lastCallAt + gapMs - now()
@@ -148,10 +185,31 @@ internal class PosterEngine(
     // ------------------------------------------------------------------ matching
 
     private fun searchNames(q: PosterQuery): List<String> {
-        val names = ArrayList<String>(2)
+        val names = ArrayList<String>(3)
         if (!q.home.isNullOrBlank() && !q.away.isNullOrBlank()) names += "${q.home} vs ${q.away}"
         q.title?.let { cleanTitle(it) }?.takeIf { it.isNotBlank() }?.let { if (it !in names) names += it }
-        return names.take(2)
+        // A card named by its series and its fighters ("UFC Fight Night: A vs B"): the series alone finds the
+        // night even when the two lists do not agree on who fights.
+        if (q.multiDay) q.title?.let { brandOf(it) }?.let { if (it !in names) names += it }
+        return names.take(3)
+    }
+
+    /** The best league of [leagues] for [leagueName], or null: a league with pictures, the plainest name first. */
+    internal fun pickLeague(leagueName: String, leagues: List<TsdbEvent>): TsdbEvent? {
+        val wanted = words(leagueName).toSet()
+        var best: TsdbEvent? = null
+        var bestScore = 0.0
+        for (c in leagues.distinctBy { it.id }) {
+            if (!c.art.hasAny) continue
+            val cw = words(c.name)
+            // Lower tours and youth circuits are other leagues than the one asked for.
+            if (cw.any { it in LOWER_TIERS && it !in wanted }) continue
+            val name = listOfNotNull(c.name, c.alt).maxOf { nameScore(leagueName, it) }
+            if (name < MIN_NAME_SCORE) continue
+            val score = name - 0.01 * cw.size
+            if (score > bestScore) { best = c; bestScore = score }
+        }
+        return best
     }
 
     /** The best of [candidates] for [q], or null. Name and date must both fit; a picture-less duplicate loses to one with pictures. */
@@ -167,7 +225,10 @@ internal class PosterEngine(
         for (c in candidates.distinctBy { it.id }) {
             val near = c.dateMs?.let { Math.abs(it - q.startMs) } ?: if (q.multiDay) window else Long.MAX_VALUE
             if (near > window) continue
-            val name = wanted.maxOf { w -> listOfNotNull(c.name, c.alt).maxOf { nameScore(w, it) } }
+            var name = wanted.maxOf { w -> listOfNotNull(c.name, c.alt).maxOf { nameScore(w, it) } }
+            // The same series on the same night ("UFC Fight Night") with other fighters listed: still the same night.
+            if (name < MIN_NAME_SCORE && q.multiDay && c.dateMs != null && near <= 2 * DAY_MS &&
+                wanted.any { w -> listOfNotNull(c.name, c.alt).any { sameSeries(w, it) } }) name = 0.72
             if (name < MIN_NAME_SCORE) continue
             val score = name + 0.15 * (1.0 - near.toDouble() / window) + (if (c.art.hasAny) 0.05 else 0.0)
             if (score > bestScore) { best = c; bestScore = score }
@@ -183,6 +244,26 @@ internal class PosterEngine(
         const val NARROW_WINDOW_MS = 36 * 3_600_000L
         const val WIDE_WINDOW_MS = 16 * 24 * 3_600_000L
         const val MIN_NAME_SCORE = 0.7
+        const val DAY_MS = 24 * 3_600_000L
+        const val LEAGUE_TTL_MS = 6 * 3_600_000L
+
+        private val LOWER_TIERS = setOf("challenger", "itf", "junior", "juniors", "wheelchair", "futures", "125", "w15", "w25", "w35", "w50", "w75", "w100", "doubles")
+
+        /**
+         * Two names that start with the same two or more words, numbers left out ("UFC Fight Night 295 ..." and
+         * "UFC Fight Night: ..."). "UFC 310" and "UFC 311" share only one word, so they never count.
+         */
+        internal fun sameSeries(a: String, b: String): Boolean {
+            val wa = words(a).filterNot(::isNumber)
+            val wb = words(b).filterNot(::isNumber)
+            var n = 0
+            while (n < wa.size && n < wb.size && wa[n] == wb[n]) n++
+            return n >= 2
+        }
+
+        /** "UFC Fight Night: Adesanya vs Kopylov" -> "UFC Fight Night" (the part before a colon, two words or more). */
+        internal fun brandOf(title: String): String? =
+            title.substringBefore(':', "").trim().takeIf { it.split(' ').size >= 2 }
 
         private val STOP = setOf("vs", "v", "versus", "at", "the", "of", "and", "fc", "afc", "cf", "sc", "presented", "by")
 

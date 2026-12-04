@@ -333,13 +333,21 @@ internal fun MuiChannelOptions(
             // After a move the list has the new order: show the channel as it is now (its number), not as it was.
             val current = channels.getOrNull(index) ?: channel
             val canMove = index >= 0 && channels.size > 1 && vm.canReorder(groupId)
+            // A press that arrives before the list has caught up with the last one is ignored (it would
+            // move the channel from a place it has already left); the list then moves one place per press.
+            var movedFrom by remember { mutableStateOf(-1) }
+            LaunchedEffect(movedFrom) { if (movedFrom >= 0) { delay(700); movedFrom = -1 } }
             fun move(delta: Int) {
                 val keys = channels.map { it.key }.toMutableList()
                 val to = index + delta
-                if (to !in keys.indices) return
+                if (to !in keys.indices || movedFrom == index) return
+                movedFrom = index
+                val passed = channels[to]
                 java.util.Collections.swap(keys, index, to)
                 // The drawer stays open: keep pressing OK to move the channel further.
                 vm.saveOrder(groupId, keys)
+                // The number follows the place: it takes the number of the place it moves to.
+                vm.swapChannelNumbers(current, passed)
             }
             MuiMenu(
                 title = channel.name,

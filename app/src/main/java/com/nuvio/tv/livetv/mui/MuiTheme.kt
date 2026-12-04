@@ -38,6 +38,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.tv.livetv.sports.SportsLogoImage
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import com.nuvio.tv.livetv.data.ForkHttp
 import com.nuvio.tv.livetv.modern.ModernPrefs
 import com.nuvio.tv.livetv.sports.League
@@ -168,6 +174,9 @@ internal object MuiMarks {
     private val REJECT: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
     private val cache = android.util.LruCache<String, Bitmap>(120)
 
+    /** The design shows the whole logo in white, its name written under the emblem included. */
+    private const val KEEP_WORDMARK = true
+
     fun peek(url: String): Bitmap? = cache.get(url)
     fun isRejected(b: Bitmap?): Boolean = b === REJECT
 
@@ -261,7 +270,7 @@ internal object MuiMarks {
         val keep = BooleanArray(areas.size)
         for (i in areas.indices) {
             val inside = minX[i] >= minX[main] && maxX[i] <= maxX[main] && minY[i] >= minY[main] && maxY[i] <= maxY[main]
-            keep[i] = i == main || inside || areas[i] >= areas[main] * 0.30f
+            keep[i] = KEEP_WORDMARK || i == main || inside || areas[i] >= areas[main] * 0.30f
         }
         var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
         for (i in areas.indices) if (keep[i]) {
@@ -281,7 +290,7 @@ internal object MuiMarks {
             if (i != main && !inside) outside++
             keptInk += areas[i]
         }
-        if (!markIsUsable(outside, keptInk, cw.toLong() * ch)) return REJECT
+        if (!KEEP_WORDMARK && !markIsUsable(outside, keptInk, cw.toLong() * ch)) return REJECT
         // 4. White pixels with the ink as their alpha, cropped to the symbol with a pixel of air around it.
         val out = IntArray(cw * ch)
         for (y in 0 until ch) for (x in 0 until cw) {
@@ -328,8 +337,9 @@ internal fun MuiLeagueMark(
     fallbackText: String? = null,
 ) {
     if (symbolOnly) {
+        var tried by remember(url) { mutableStateOf(MuiMarks.peek(url) != null) }
         val mark by produceState<Bitmap?>(MuiMarks.peek(url), url) {
-            if (value == null) value = MuiMarks.symbol(url)
+            if (value == null) { value = MuiMarks.symbol(url); tried = true }
         }
         val b = mark
         when {
@@ -340,9 +350,12 @@ internal fun MuiLeagueMark(
                 colorFilter = if (tint != null) ColorFilter.tint(tint) else null,
                 modifier = modifier.size(size),
             )
-            b != null && fallbackText != null -> androidx.compose.foundation.layout.Box(modifier.size(size), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                MuiText(fallbackText.take(4), size = (size.value * 0.42f).toInt().coerceAtLeast(10), weight = androidx.compose.ui.text.font.FontWeight.Black)
-            }
+            // A solid badge (no emblem to cut out), or an image that could not be read: the real logo as it is,
+            // on a small white tile so it always shows. Never the league's name in plain text.
+            b != null || tried -> androidx.compose.foundation.layout.Box(
+                modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.18f)).background(Color.White).padding(size * 0.08f),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) { SportsLogoImage(url, size, null, Modifier.fillMaxSize()) }
             else -> androidx.compose.foundation.layout.Spacer(modifier.size(size))
         }
         return
@@ -396,8 +409,29 @@ private val OFFICIAL = mapOf(
 /** The league's official colour (its own badge colour when we do not know it). */
 internal fun officialLeagueColor(l: League?): Color = l?.let { OFFICIAL[it.id] }?.let { Color(it) } ?: leagueColor(l)
 
-/** The same colour a shade lighter (the bottom of the league badges). */
+/** The same colour a shade lighter. */
 internal fun lighter(c: Color, by: Float = 0.24f): Color = androidx.compose.ui.graphics.lerp(c, Color.White, by)
+
+/**
+ * A card colour made deep and saturated, the way the design's gradients are: never pale, never washed out
+ * towards white. A colour with a real hue gets its saturation raised; a grey or white team colour stays grey
+ * but dark (it does not turn red). Used for the match card gradients.
+ */
+internal fun deepen(c: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[1] = if (hsv[1] >= 0.15f) maxOf(hsv[1], 0.72f) else hsv[1]
+    hsv[2] = hsv[2].coerceIn(0.30f, if (hsv[1] >= 0.15f) 0.74f else 0.42f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** A second colour for a card that has only one (a fight card, a tour event): the same colour turned along the wheel. */
+internal fun companion(c: Color, degrees: Float = 32f): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[0] = (hsv[0] + degrees) % 360f
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
 
 /**
  * The main colour of a logo, found once and kept (a small copy of the image is read and its most

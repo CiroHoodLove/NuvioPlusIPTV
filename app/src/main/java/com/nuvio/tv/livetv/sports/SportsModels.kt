@@ -226,6 +226,8 @@ data class SportsSettings(
     val showHighlights: Boolean = true,
     /** A finished game's page lists condensed games. */
     val showCondensed: Boolean = true,
+    /** The person's own TheSportsDB API key (Sports artwork). Empty: the build's key, else the shared demo key. */
+    val tsdbKey: String = "",
     /** Automatically check the open game's channels. Each check uses a provider connection. */
     val autoCheckChannels: Boolean = false,
     /** Allow an automatic channel check while another stream is open. */
@@ -259,6 +261,7 @@ data class SportsSettings(
         .put("leagueNetworkChannels", JSONObject(leagueNetworkChannels as Map<*, *>))
         .put("showHighlights", showHighlights)
         .put("showCondensed", showCondensed)
+        .put("tsdbKey", tsdbKey)
         .toString()
 
     companion object {
@@ -295,7 +298,8 @@ data class SportsSettings(
                     channelRegion = o.optString("channelRegion", ""),
                     leagueNetworkChannels = o.optJSONObject("leagueNetworkChannels").stringMap(),
                     showHighlights = o.optBoolean("showHighlights", d.showHighlights),
-                    showCondensed = o.optBoolean("showCondensed", d.showCondensed)
+                    showCondensed = o.optBoolean("showCondensed", d.showCondensed),
+                    tsdbKey = o.optString("tsdbKey", "")
                 )
             }.getOrDefault(SportsSettings())
         }

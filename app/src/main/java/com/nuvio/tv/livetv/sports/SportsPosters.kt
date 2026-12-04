@@ -23,8 +23,9 @@ import java.util.concurrent.TimeUnit
  * is not found, is kept in the app's cache, so a card asks the network at most once a week.
  * Nothing found means the card stays the drawn one.
  *
- * The API key is the build secret THESPORTSDB_API_KEY (written into BuildConfig by Gradle). Without
- * it the public demo key "123" is used. It is never part of the source.
+ * The API key is the one typed in Sports settings, else the build secret THESPORTSDB_API_KEY (written
+ * into BuildConfig by Gradle, for a build of one's own). Only without either is the public demo key
+ * "123" used. No key is ever part of the source.
  */
 internal object SportsPosters {
     private const val BASE = "https://www.thesportsdb.com/api/v1/json/"
@@ -36,8 +37,24 @@ internal object SportsPosters {
     /** Games of two teams keep their crest card. Set to true to look for posters for them too. */
     private const val POSTERS_FOR_TEAM_GAMES = false
 
+    /** The key the person typed in Sports settings (""= none). */
+    @Volatile private var userKey = ""
+
+    /**
+     * The person's own key first, then the build secret THESPORTSDB_API_KEY (for a build of one's own),
+     * and only then the shared public demo key, which is rate-limited for everyone.
+     */
     private val apiKey: String
-        get() = BuildConfig.THESPORTSDB_API_KEY.trim().ifEmpty { DEMO_KEY }
+        get() = userKey.ifEmpty { BuildConfig.THESPORTSDB_API_KEY.trim().ifEmpty { DEMO_KEY } }
+
+    /** Called when Sports settings change. A different key starts the lookups afresh. */
+    fun setUserKey(key: String) {
+        val k = key.trim()
+        if (k == userKey) return
+        userKey = k
+        pausedUntil = 0L
+        engine?.reset()
+    }
 
     private val http: OkHttpClient by lazy {
         ForkHttp.builder()
@@ -76,6 +93,8 @@ internal object SportsPosters {
                 startMs = ev.startMs,
                 sport = league?.sport?.let { tsdbSport(it) },
                 multiDay = league?.kind == LeagueKind.EVENT || ev.sessions.isNotEmpty(),
+                leagueName = league?.name,
+                leagueFallback = league?.sport == Sport.TENNIS,
             )
         )
     }
@@ -141,12 +160,26 @@ internal object SportsPosters {
     /** {"events": [...]} or {"events": null}. Anything else (an error page, an invalid-key message) is a failure, not "none". */
     internal fun parse(body: String): List<TsdbEvent>? {
         val root = try { JSONObject(body) } catch (_: Exception) { return null }
-        val arr = root.optJSONArray("events") ?: return emptyList()
+        // Events, or (the league list) leagues, which TheSportsDB's old league call files under "countries".
+        val arr = root.optJSONArray("events") ?: root.optJSONArray("leagues") ?: root.optJSONArray("countries") ?: return emptyList()
         val out = ArrayList<TsdbEvent>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             fun text(name: String): String? =
                 if (o.isNull(name)) null else o.optString(name).trim().takeIf { it.isNotEmpty() && it != "null" }
+            if (text("idEvent") == null && text("idLeague") != null) {
+                val lid = text("idLeague") ?: continue
+                val lname = text("strLeague") ?: continue
+                out += TsdbEvent(
+                    id = "L$lid", name = lname, alt = text("strLeagueAlternate"), dateMs = null,
+                    art = EventArt(
+                        poster = text("strPoster")?.let { https(it) },
+                        fanart = (text("strFanart1") ?: text("strFanart2") ?: text("strFanart3"))?.let { https(it) },
+                        banner = text("strBanner")?.let { https(it) },
+                    ),
+                )
+                continue
+            }
             val id = text("idEvent") ?: continue
             val name = text("strEvent") ?: continue
             out += TsdbEvent(
@@ -198,6 +231,10 @@ internal object SportsPosters {
 
         @Synchronized
         override fun get(key: String): ArtStore.Entry? = entries[key]
+
+        override fun forgetMissing() {
+            synchronized(this) { entries.entries.removeAll { !it.value.art.hasAny } }
+        }
 
         override fun put(key: String, art: EventArt, at: Long) {
             synchronized(this) {

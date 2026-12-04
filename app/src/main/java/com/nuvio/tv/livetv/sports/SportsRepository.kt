@@ -285,6 +285,12 @@ class SportsRepository @Inject constructor(
         TeamColors.paintAll(listed)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** The artwork key typed in Sports settings reaches the poster lookups (see [SportsPosters]). */
+    init {
+        SportsPosters.setUserKey(settings.value.tsdbKey)
+        scope.launch { settings.map { it.tsdbKey }.distinctUntilChanged().collect { SportsPosters.setUserKey(it) } }
+    }
+
     /** Score Delay (Sports settings), see [SportsScoreDelay]. */
     private val scoreDelay = SportsScoreDelay()
     private val scoreDelayMs: StateFlow<Long> = settings.map { it.scoreDelaySeconds * 1_000L }.distinctUntilChanged()
