@@ -510,7 +510,7 @@ internal fun MuiPill(
                 MuiText(icon, size = 15)
                 Spacer(Modifier.size(10.dp))
             }
-            MuiText(text, size = 17, weight = FontWeight.SemiBold, color = fg)
+            MuiText(text, size = 17, weight = if (selected) FontWeight.Bold else FontWeight.SemiBold, color = fg)
         }
     }
 }
@@ -610,9 +610,9 @@ private fun logoInitials(name: String): String {
 @Composable
 internal fun MuiLiveTag(modifier: Modifier = Modifier, text: String = "LIVE", dot: Boolean = false, solid: Boolean = false, pill: Boolean = false) {
     if (pill) {
-        // The match card's tag: a small solid red pill, white text.
-        Box(modifier.clip(RoundedCornerShape(50)).background(Color(0xFFE0262D)).padding(horizontal = 9.dp, vertical = 2.dp)) {
-            MuiText(text, size = 12, weight = FontWeight.Black, color = Color.White)
+        // The match card's tag (the design spec): a small pill, black at 68%, red text, top left.
+        Box(modifier.clip(RoundedCornerShape(50)).background(Color(0xAD000000)).padding(horizontal = 9.dp, vertical = 2.dp)) {
+            MuiText(text, size = 12, weight = FontWeight.Black, color = Color(0xFFE0262D))
         }
         return
     }

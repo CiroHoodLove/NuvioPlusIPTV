@@ -468,6 +468,90 @@ internal fun Modifier.badgeGradient(base: Color): Modifier = drawBehind {
     )
 }
 
+/**
+ * A linear gradient along a CSS-style angle ([cssDegrees]: 0 = to the top, 90 = to the right, 135 = towards the bottom
+ * right) whose line is as long as the box needs it to be, so the first colour sits exactly in one corner and the
+ * last in the opposite one (the same as CSS `linear-gradient(135deg, ...)`), whatever the box's proportions.
+ */
+internal fun Modifier.angleGradient(colors: List<Color>, cssDegrees: Float, stops: List<Float>? = null): Modifier = drawBehind {
+    val a = Math.toRadians(cssDegrees.toDouble())
+    val dx = kotlin.math.sin(a).toFloat()
+    val dy = -kotlin.math.cos(a).toFloat()
+    val half = (kotlin.math.abs(dx * size.width) + kotlin.math.abs(dy * size.height)) / 2f
+    val c = Offset(size.width / 2f, size.height / 2f)
+    val start = Offset(c.x - dx * half, c.y - dy * half)
+    val end = Offset(c.x + dx * half, c.y + dy * half)
+    val brush = if (stops == null) Brush.linearGradient(colors, start = start, end = end)
+    else Brush.linearGradient(*stops.zip(colors).toTypedArray(), start = start, end = end)
+    drawRect(brush)
+}
+
+/**
+ * A card colour as the spec has it: a vivid display colour, not the official brand one. A colour with a hue gets
+ * saturation 0.80 to 0.90 and a bright value (0.50 to 0.90); white or grey team colours stay grey, mid-bright.
+ */
+internal fun vivid(c: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    if (hsv[1] < 0.15f) {
+        hsv[1] = 0f
+        hsv[2] = hsv[2].coerceIn(0.42f, 0.60f)
+    } else {
+        hsv[1] = hsv[1].coerceIn(0.80f, 0.90f)
+        hsv[2] = hsv[2].coerceIn(0.50f, 0.90f)
+    }
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** The card's middle stop: a 50/50 mix of both colours at about half its brightness (the hue stays a blend of both). */
+internal fun cardMiddle(a: Color, b: Color, k: Float = 0.5f): Color = Color(
+    red = (a.red + b.red) / 2f * k, green = (a.green + b.green) / 2f * k, blue = (a.blue + b.blue) / 2f * k, alpha = 1f,
+)
+
+/** The match card: `linear-gradient(135deg, A 0%, M 50%, B 100%)`, bright corners and a dark middle, nothing laid over it. */
+internal fun Modifier.matchGradient(a: Color, b: Color): Modifier {
+    val va = vivid(a)
+    val vb = vivid(b)
+    return angleGradient(listOf(va, cardMiddle(va, vb), vb), 135f, listOf(0f, 0.5f, 1f))
+}
+
+/** League circle colours from the design render (start at the top left, end at the bottom right), by league id. */
+private val LEAGUE_CIRCLE: Map<String, Pair<Long, Long>> = mapOf(
+    "soccer/eng.1" to (0xFF5E298DL to 0xFF481E6CL),
+    "soccer/fra.1" to (0xFF0A4FE6L to 0xFF0A3BC0L),
+    "soccer/esp.1" to (0xFFEE4650L to 0xFFD32643L),
+    "soccer/uefa.champions" to (0xFF132484L to 0xFF071261L),
+    "soccer/ita.1" to (0xFF0D59DEL to 0xFF0B3CAAL),
+)
+
+/** A league's circle: its colour at the top left, the same hue at about 77% of the brightness at the bottom right. */
+internal fun leagueCircleColors(l: League?): Pair<Color, Color> {
+    LEAGUE_CIRCLE[l?.id]?.let { return Color(it.first) to Color(it.second) }
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(officialLeagueColor(l).toArgb(), hsv)
+    // The official near-black colours vanish on the dark page: lifted to a colour that shows.
+    hsv[2] = hsv[2].coerceIn(if (hsv[1] < 0.15f) 0.34f else 0.50f, 0.92f)
+    val start = Color(android.graphics.Color.HSVToColor(hsv))
+    hsv[1] = (hsv[1] * 1.04f).coerceAtMost(1f)
+    hsv[2] *= 0.77f
+    return start to Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** The league circle's fill: `linear-gradient(135deg, start, end)`. */
+internal fun Modifier.leagueCircleGradient(l: League?): Modifier {
+    val (a, b) = leagueCircleColors(l)
+    return angleGradient(listOf(a, b), 135f)
+}
+
+/** Vivid card colours measured in the design render, by team name (matched as whole words). */
+private val TEAM_VIVID: List<Pair<Regex, Long>> = listOf(
+    "arsenal" to 0xFFC71E27L, "chelsea" to 0xFF193B8BL, "sevilla" to 0xFFC5181DL, "valencia" to 0xFFE2821AL,
+    "roma" to 0xFF851931L, "napoli" to 0xFF1899D2L, "lyon|lyonnais" to 0xFF1B4A9AL, "marseille" to 0xFF2C9ED3L,
+).map { Regex("\\b(${it.first})\\b", RegexOption.IGNORE_CASE) to it.second }
+
+/** The exact vivid colour for a team the design render measured, else null. */
+internal fun measuredTeamColor(name: String): Color? = TEAM_VIVID.firstOrNull { it.first.containsMatchIn(name) }?.let { Color(it.second) }
+
 /** A second colour for a card that has only one (a fight card, a tour event): the same colour turned along the wheel. */
 internal fun companion(c: Color, degrees: Float = 32f): Color {
     val hsv = FloatArray(3)
@@ -562,5 +646,5 @@ internal fun rememberTeamPaint(team: TeamInfo): Color {
     val logo by produceState<Color?>(if (url.isNullOrBlank()) null else MuiLogoColors.peek(url), url) {
         value = if (url.isNullOrBlank()) null else MuiLogoColors.dominant(url)
     }
-    return logo ?: teamColor(team)
+    return measuredTeamColor(team.name) ?: logo ?: teamColor(team)
 }

@@ -61,6 +61,7 @@ import com.nuvio.tv.livetv.sports.SportsLook
 import com.nuvio.tv.livetv.sports.StateBadge
 import com.nuvio.tv.livetv.sports.TeamLogo
 import com.nuvio.tv.livetv.sports.bandColor
+import com.nuvio.tv.livetv.mui.matchGradient
 import com.nuvio.tv.livetv.sports.teamColor
 import com.nuvio.tv.livetv.ui.LiveText
 import com.nuvio.tv.livetv.ui.ModernLook
@@ -346,8 +347,13 @@ internal fun ModernMatchCard(
             .graphicsLayer { val s = if (focused && scaleOn) 1.03f else 1f; scaleX = s; scaleY = s }
             .clip(shape)
             .background(ModernLook.Card)
+            // The pinned-score strip (fill): the design's card, 135° from one team's colour through a dark blend to the other's.
+            .then(if (fill) Modifier.matchGradient(
+                com.nuvio.tv.livetv.mui.measuredTeamColor(sides[0].team.name) ?: teamColor(sides[0].team),
+                com.nuvio.tv.livetv.mui.measuredTeamColor(sides[1].team.name) ?: teamColor(sides[1].team),
+            ) else Modifier)
             .drawBehind {
-                if (ModernPrefs.cardGradient) {
+                if (ModernPrefs.cardGradient && !fill) {
                     drawRect(
                         Brush.radialGradient(
                             listOf(left.copy(alpha = 0.55f), Color.Transparent),

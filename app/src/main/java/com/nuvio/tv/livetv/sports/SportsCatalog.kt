@@ -24,9 +24,9 @@ object SportsCatalog {
             schoolNames = true, espnQuery = "&groups=80", color = 0xFF1E3A5F),
         // ---- Basketball
         League("basketball/nba", Sport.BASKETBALL, "NBA", "NBA", "basketball/nba", guideWords = listOf("NBA"),
-            regions = NA, minutes = 150, color = 0xFF1D428A),
+            regions = EVERYWHERE, minutes = 150, color = 0xFF1D428A),
         League("basketball/wnba", Sport.BASKETBALL, "WNBA", "WNBA", "basketball/wnba", guideWords = listOf("WNBA"),
-            regions = NA, minutes = 120, color = 0xFFC8102E),
+            regions = EVERYWHERE, minutes = 120, color = 0xFFC8102E),
         League("basketball/mens-college-basketball", Sport.BASKETBALL, "Men's College Basketball", "NCAAM",
             "basketball/mens-college-basketball", guideWords = listOf("College Basketball", "NCAA Basketball", "NCAAM"),
             regions = US, minutes = 125, schoolNames = true, espnQuery = "&groups=50", color = 0xFF2B4C7E),

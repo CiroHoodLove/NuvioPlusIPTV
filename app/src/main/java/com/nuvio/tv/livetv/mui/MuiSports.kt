@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -138,7 +139,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val CARD_H = 148.dp
+// The spec's card, measured at 1920 px wide and laid out in design dp (the 1200 dp design width: x 0.625), so the screen
+// scale (MuiScale) carries it to any TV or monitor with the same proportions: 397 x 219 px, radius 28, gap 36.
+internal val CARD_W = 248.dp
+internal val CARD_H = 137.dp
+private val CARD_R = 17.5.dp
+private val CARD_GAP = 22.5.dp
+/** League circle: 158 px at 1920 px wide. */
+private val LEAGUE_D = 99.dp
 
 /**
  * Modern Sports (Settings > Live TV > Look > Modern Interface), written from scratch for the design.
@@ -182,6 +190,7 @@ internal fun MuiSportsScreen(
     var sportHidden by remember { mutableStateOf(MuiOrder.loadHidden(ctx)) }
     var manageOpen by remember { mutableStateOf(false) }
     var pillMenu by remember { mutableStateOf<String?>(null) }
+    var ufcEvent by remember { mutableStateOf<SportsEvent?>(null) }
     var moveLeague by remember { mutableStateOf<League?>(null) }
 
     val chip = chipSaved ?: if (follows.isEmpty) CHIP_ALL else CHIP_MINE
@@ -221,9 +230,11 @@ internal fun MuiSportsScreen(
     val dayRange = remember(day, now / 3_600_000L) { vm.repo.dayStart(day) to vm.repo.dayStart(day + 1) }
     val showTables = TABLES_PILL !in sportHidden
     val showAll = ALL_PILL !in sportHidden
+    val showUfc = UFC_PILL !in sportHidden
     // A pill taken out of the bar while it is the page on screen: back to My Sports.
-    LaunchedEffect(showTables, showAll) {
+    LaunchedEffect(showTables, showAll, showUfc) {
         if (!showTables && view == "tables") view = "home"
+        if (!showUfc && view == "ufc") { view = "home"; ufcEvent = null }
         if (!showAll && chipSaved == CHIP_ALL && sportPick == null) { chipSaved = CHIP_MINE; leaguePick = null }
     }
 
@@ -260,6 +271,10 @@ internal fun MuiSportsScreen(
                             onLong = { moveSport = sp },
                             onClick = { chipSaved = CHIP_ALL; view = "home"; sportPick = sp.name; leaguePick = null })
                     }
+                    // The UFC page (its own events, trailers and posters), as in the design.
+                    if (showUfc) item { MuiPill("UFC", view == "ufc", vector = Icons.Filled.SportsMma,
+                        onLong = { pillMenu = UFC_PILL },
+                        onClick = { chipSaved = CHIP_ALL; view = "ufc"; ufcEvent = null; sportPick = null; leaguePick = null }) }
                     // Adds sports (and the Tables and All Events buttons) to the bar, or takes them out: plain OK.
                     item { MuiPill("Sports", false, vector = Icons.Filled.Add, onClick = { manageOpen = true }) }
                     item { MuiPill(stringResource(R.string.mui_follow), false, vector = Icons.Filled.Edit, onClick = { followOpen = true }) }
@@ -269,6 +284,14 @@ internal fun MuiSportsScreen(
 
             when (view) {
                 "tables" -> MuiTables(vm, tableLeague, follows, onMenu = { moveLeague = it }) { tableLeague = it }
+                "ufc" -> {
+                    val ufcEvents = remember(events, known) { (known + events).distinctBy { it.id } }
+                    val open = ufcEvent
+                    if (open == null) MuiUfcPage(vm, ufcEvents, now, use24h, onOpen = { ufcEvent = it }, onWatch = { ev, m -> watch(ev, m) })
+                    else MuiUfcEventPage(vm, open, use24h, onBack = { ufcEvent = null },
+                        onWatch = { m -> watch(open, m) },
+                        onWatchHighlight = { m -> SportsLaunch.openedFromSports(open.id); vm.playReplay(m) { onOpenLive() } })
+                }
                 "leagues" -> MuiLeagues(vm, settings, follows, sportPick, onMenu = { moveLeague = it },
                     onOpen = { l -> chipSaved = CHIP_ALL; sportPick = l.sport.name; leaguePick = l.id; view = "home" })
                 else -> {
@@ -335,6 +358,7 @@ internal fun MuiSportsScreen(
             items = buildList {
                 add(MuiItem(stringResource(R.string.mui_all_events), hint = if (showAll) "In the bar" else "Not in the bar", selected = showAll, icon = Icons.Filled.Schedule) { toggle(ALL_PILL) })
                 add(MuiItem(stringResource(R.string.mui_tables), hint = if (showTables) "In the bar" else "Not in the bar", selected = showTables, icon = Icons.Filled.EmojiEvents) { toggle(TABLES_PILL) })
+                add(MuiItem("UFC", hint = if (showUfc) "In the bar" else "Not in the bar", selected = showUfc, icon = Icons.Filled.SportsMma) { toggle(UFC_PILL) })
                 sportsActive.forEach { sp ->
                     val inBar = sp.name !in sportHidden
                     add(MuiItem(sp.label, hint = if (inBar) "In the bar" else "Not in the bar", selected = inBar, icon = sportVector(sp)) { toggle(sp.name) })
@@ -344,7 +368,7 @@ internal fun MuiSportsScreen(
         )
     }
     pillMenu?.let { key ->
-        val title = if (key == TABLES_PILL) stringResource(R.string.mui_tables) else stringResource(R.string.mui_all_events)
+        val title = when (key) { TABLES_PILL -> stringResource(R.string.mui_tables); UFC_PILL -> "UFC"; else -> stringResource(R.string.mui_all_events) }
         MuiMenu(
             title = title, subtitle = "Take it out of the top bar. Bring it back with the Sports button.", onClose = { pillMenu = null },
             items = listOf(
@@ -393,6 +417,7 @@ internal fun MuiSportsScreen(
 /** Keys in the hidden set for the two fixed pills (sports are kept by their enum name). */
 private const val TABLES_PILL = "@tables"
 private const val ALL_PILL = "@all"
+private const val UFC_PILL = "@ufc"
 
 private object MuiOrder {
     private const val FILE = "mui_order"
@@ -483,7 +508,7 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
     Box(
         Modifier.size(size).clip(CircleShape).let {
-            if (icon != null || league == null) it.background(Mui.Raised) else it.badgeGradient(base)
+            if (icon != null || league == null) it.background(Color(0xFF2D2D2D)) else it.leagueCircleGradient(league)
         },
         contentAlignment = Alignment.Center,
     ) {
@@ -534,11 +559,15 @@ private fun LeagueCircle(text: String, league: League?, selected: Boolean, onLon
 }
 
 @Composable
-internal fun MuiTeamLogo(team: TeamInfo, size: Dp) {
+internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false) {
     val c = teamColor(team)
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val url = team.logo
         if (!url.isNullOrBlank()) {
+            // A soft light pool behind the crest (cards only): a dark crest on a red or blue side stays readable.
+            if (halo) Box(Modifier.fillMaxSize().drawBehind {
+                drawCircle(Brush.radialGradient(listOf(Color(0x38FFFFFF), Color.Transparent), radius = this.size.minDimension * 0.62f))
+            })
             // The crest as it is: full colour, centred, nothing drawn under it.
             SportsLogoImage(url, size, team.name)
         } else {
@@ -552,12 +581,10 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp) {
 // ------------------------------------------------------------------ the games
 
 /**
- * The design's game gradient: the first colour on the left, the second on the right, blending smoothly across,
- * the same from top to bottom (nothing lighter or darker at an edge), both colours deep and saturated.
+ * The design's game gradient (see the measured spec): `linear-gradient(135deg, A, mid, B)`: both colours vivid and
+ * bright in their corners, a dark blend of the two in the middle, and nothing laid over it.
  */
-internal fun Modifier.sportsGradient(c1: Color, c2: Color): Modifier = drawBehind {
-    drawRect(Brush.horizontalGradient(listOf(deepen(c1), deepen(c2)), startX = 0f, endX = size.width))
-}
+internal fun Modifier.sportsGradient(c1: Color, c2: Color): Modifier = matchGradient(c1, c2)
 
 private fun channelNameOf(matches: Map<String, List<ChannelMatch>>, ev: SportsEvent): String? =
     matches[ev.id]?.firstOrNull()?.channel?.name
@@ -606,7 +633,7 @@ private fun LeagueTile(l: League, onClick: () -> Unit) {
     MuiFocusBox(Modifier.size(width = 182.dp, height = 74.dp), shape = RoundedCornerShape(18.dp), scale = 1f, glow = true, onClick = onClick) { _ ->
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
-                .badgeGradient(base),
+                .leagueCircleGradient(l),
             contentAlignment = Alignment.Center,
         ) {
             if (logo != null) MuiLeagueMark(logo, 44.dp, fallbackText = l.short, fullSize = 60.dp)
@@ -655,8 +682,11 @@ private fun Sections(
         (leagueObj == null || ev.leagueId == leagueObj.id) &&
             (d.allSport == null || SportsCatalog.league(ev.leagueId)?.sport?.name == d.allSport)
     }
+    // A picked league with nothing on this day comes with its next match day's games (the classic page says so in a
+    // notice). Here the day is the day: only what is on the picked date is listed, the rest is in "coming up" below.
+    val onlyThisDay = fighting || d.nextDay != null
     fun keep(list: List<SportsEvent>) = own(list).let { l ->
-        if (!fighting) l else l.filter { it.startMs >= dayRange.first && it.startMs < dayRange.second }
+        if (!onlyThisDay) l else l.filter { it.startMs >= dayRange.first && it.startMs < dayRange.second }
     }
     val groups = listOf(
         stringResource(R.string.mui_live_matches) to keep(s.live),
@@ -675,8 +705,8 @@ private fun Sections(
         if (leagueObj != null) item(key = "league-head") { LeagueHeader(leagueObj, onTable) }
         if (leagueObj == null && circles && d.sportLeagues.isNotEmpty()) item(key = "league-circles") {
             LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
-                items(d.sportLeagues.take(7), key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp)) { onLeague(l) } }
-                item { LeagueBubble(null, stringResource(R.string.mui_see_all), 106.dp, Modifier.width(146.dp), icon = Icons.Filled.ChevronRight, onClick = onSeeAll) }
+                items(d.sportLeagues.take(7), key = { it.id }) { l -> LeagueBubble(l, l.name, LEAGUE_D, Modifier.width(136.dp)) { onLeague(l) } }
+                item { LeagueBubble(null, stringResource(R.string.mui_see_all), LEAGUE_D, Modifier.width(136.dp), icon = Icons.Filled.ChevronRight, onClick = onSeeAll) }
             }
         }
         if (groups.isEmpty() && pickedSport != null) {
@@ -697,10 +727,10 @@ private fun Sections(
                 }
             }
             if (upcoming.isNotEmpty()) item(key = "next-fights") {
-                LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
+                LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = ROW_END) {
                     items(upcoming, key = { it.id }) { ev ->
                         MuiMatchCard(
-                            ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(267.dp),
+                            ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(CARD_W),
                             reminded = ev.id in reminders,
                             dateLabel = cardDate.format(Date(ev.startMs)) + (if (ev.hasTime && !isMidnight(ev.startMs)) " · " + formatClock(ev.startMs, use24h) else ""),
                         ) { onOpen(ev) }
@@ -715,9 +745,9 @@ private fun Sections(
                 Column {
                     SectionTitle(title, sports = if (d.allSport == null) sportsOf(list) else listOf(Sport.values().first { it.name == d.allSport }))
                     Spacer(Modifier.height(10.dp))
-                    LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
+                    LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = ROW_END) {
                         items(list, key = { it.id }) { ev ->
-                            MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(267.dp), reminded = ev.id in reminders) { onOpen(ev) }
+                            MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(CARD_W), reminded = ev.id in reminders) { onOpen(ev) }
                         }
                     }
                 }
@@ -769,8 +799,8 @@ private fun MyRows(
     LazyColumn(Modifier.fillMaxSize().glowRoom(), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = GLOW_ROOM, bottom = 60.dp)) {
         item(key = "followed") {
             LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
-                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, 106.dp, Modifier.width(146.dp), onLong = { onMoveLeague(l) }) { onLeague(l) } }
-                item { LeagueBubble(null, stringResource(R.string.mui_follow_more), 106.dp, Modifier.width(146.dp), icon = Icons.Filled.Add, onClick = onFollow) }
+                items(followed, key = { it.id }) { l -> LeagueBubble(l, l.name, LEAGUE_D, Modifier.width(136.dp), onLong = { onMoveLeague(l) }) { onLeague(l) } }
+                item { LeagueBubble(null, stringResource(R.string.mui_follow_more), LEAGUE_D, Modifier.width(136.dp), icon = Icons.Filled.Add, onClick = onFollow) }
             }
         }
         if (page == null || (page.heroes.isEmpty() && page.rows.isEmpty())) {
@@ -787,9 +817,9 @@ private fun MyRows(
                 Column {
                     SectionTitle(stringResource(R.string.mui_live_matches), sports = sportsOf(page.heroes))
                     Spacer(Modifier.height(10.dp))
-                    LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
+                    LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = ROW_END) {
                         items(page.heroes, key = { it.id }) { ev ->
-                            MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(267.dp), reminded = ev.id in reminders) { onOpen(ev) }
+                            MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(CARD_W), reminded = ev.id in reminders) { onOpen(ev) }
                         }
                     }
                 }
@@ -802,9 +832,9 @@ private fun MyRows(
                 // The row starts at the game that is on or next: the games before it (the timeline's past) are not
                 // in the row, so there is no scrolling back into old matches.
                 val ahead = remember(row.events, row.startIndex) { row.events.drop(row.startIndex.coerceIn(0, row.events.size)).ifEmpty { row.events.takeLast(1) } }
-                LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(24.dp), contentPadding = ROW_END) {
+                LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(CARD_GAP), contentPadding = ROW_END) {
                     items(ahead, key = { it.id }) { ev ->
-                        MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(267.dp), reminded = ev.id in reminders) { onOpen(ev) }
+                        MuiMatchCard(ev, now, use24h, hideScores, channelNameOf(matches, ev), Modifier.width(CARD_W), reminded = ev.id in reminders) { onOpen(ev) }
                     }
                 }
             }
@@ -836,8 +866,10 @@ internal fun MuiMatchCard(
     val sides = ev.ordered(sport)
     val two = sides.size == 2
     val official = officialLeagueColor(league)
-    val c1 = if (two) rememberTeamPaint(sides[0].team) else official
-    val c2 = if (two) rememberTeamPaint(sides[1].team) else companion(official)
+    // Tennis players have no crests (the feed gives a flag at best): the card is drawn as the tournament's, with both names.
+    val crests = two && sport != Sport.TENNIS
+    val c1 = if (crests) rememberTeamPaint(sides[0].team) else official
+    val c2 = if (crests) rememberTeamPaint(sides[1].team) else companion(official)
     val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
     val caption = if (two) "${sides[0].team.name} ${if (sport.homeFirst) "vs" else "at"} ${sides[1].team.name}" else ev.title
     // Games on another day than today say which day ("Sat 6 Dec · 8:00 PM"), so a card is never just a bare time
@@ -860,10 +892,13 @@ internal fun MuiMatchCard(
     var imageOk by remember(cardImage) { mutableStateOf(true) }
     val showImage = cardImage != null && imageOk
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        MuiFocusBox(Modifier.fillMaxWidth().height(CARD_H), shape = RoundedCornerShape(22.dp), scale = 1f, glow = true, onClick = onClick) { focused ->
-            Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Mui.Raised).sportsGradient(c1, c2)
+        MuiFocusBox(Modifier.fillMaxWidth().height(CARD_H), shape = RoundedCornerShape(CARD_R), scale = 1f, glow = true, onClick = onClick) { focused ->
+            BoxWithConstraints(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(CARD_R)).background(Mui.Raised).sportsGradient(c1, c2)
             ) {
+                // Every size and position below is a fraction of the card, so it looks the same at any size.
+                val cw = maxWidth
+                val ch = maxHeight
                 if (showImage && cardImage != null) {
                     val ctx = LocalContext.current
                     AsyncImage(
@@ -878,21 +913,28 @@ internal fun MuiMatchCard(
                     // A soft shade at the top keeps the LIVE tag and the league mark readable on any picture.
                     Box(Modifier.fillMaxWidth().height(58.dp).align(Alignment.TopCenter).background(Brush.verticalGradient(listOf(Color(0xB3000000), Color.Transparent))))
                 } else if (focused && ModernPrefs.cardGradient && ModernPrefs.scaleOn) MeshGlow(c1, c2)
-                if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(12.dp), pill = true)
-                if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp))
-                // The league mark: white, symbol only, centred at the top.
-                if (logo != null) MuiLeagueMark(logo, 28.dp, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), fallbackText = league?.short)
-                else if (league != null) MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+                if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(ch * 0.07f), pill = true)
+                if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(ch * 0.07f).size(ch * 0.14f))
+                // The league mark: white, symbol only, centred 17% down, 15% of the card's height.
+                val markSize = ch * 0.15f
+                if (logo != null) MuiLeagueMark(logo, markSize, Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - markSize / 2f), fallbackText = league?.short)
+                else if (league != null) MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - 9.dp))
                 if (showImage) Unit
-                else if (two) {
-                    Row(Modifier.fillMaxSize().padding(top = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[0].team, 92.dp) }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { MuiTeamLogo(sides[1].team, 92.dp) }
-                    }
+                else if (crests) {
+                    // Both crests: centres at 25% and 75% of the width, 54% down, 52% of the height (over the darker half).
+                    val crest = ch * 0.52f
+                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * 0.25f - crest / 2f, y = ch * 0.54f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true) }
+                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * 0.75f - crest / 2f, y = ch * 0.54f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true) }
                 } else {
                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 34.dp), verticalArrangement = Arrangement.Center) {
-                        MuiText(ev.title, size = 22, weight = FontWeight.Bold, maxLines = 2)
-                        if (!ev.subtitle.isNullOrBlank()) MuiText(ev.subtitle, size = 15, color = Color(0xFFE6E8EC))
+                        if (two) {
+                            MuiText(sides[0].team.name, size = 20, weight = FontWeight.Bold, maxLines = 1)
+                            MuiText("vs", size = 14, color = Color(0xFFE6E8EC))
+                            MuiText(sides[1].team.name, size = 20, weight = FontWeight.Bold, maxLines = 1)
+                        } else {
+                            MuiText(ev.title, size = 22, weight = FontWeight.Bold, maxLines = 2)
+                            if (!ev.subtitle.isNullOrBlank()) MuiText(ev.subtitle, size = 15, color = Color(0xFFE6E8EC))
+                        }
                     }
                 }
             }
@@ -910,7 +952,7 @@ private fun artRequest(ctx: android.content.Context, url: String, width: Int, he
  * Starts from what is already cached, so a card seen before draws its picture at once.
  */
 @Composable
-private fun rememberEventArt(ev: SportsEvent, league: League?): EventArt? {
+internal fun rememberEventArt(ev: SportsEvent, league: League?): EventArt? {
     val ctx = LocalContext.current
     val art by produceState<EventArt?>(
         if (SportsPosters.wants(ev, league)) SportsPosters.peek(ev) else null,
@@ -994,7 +1036,7 @@ private fun Modifier.jumpLeftTo(target: FocusRequester): Modifier = this.onPrevi
 
 /** One channel (or replay) that shows the game: logo tile, name, one line of detail, and a round play button. */
 @Composable
-private fun ChannelPlayRow(m: ChannelMatch, tag: String?, tagColor: Color, requester: FocusRequester?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun ChannelPlayRow(m: ChannelMatch, tag: String?, tagColor: Color, requester: FocusRequester?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     MuiFocusBox(Modifier.fillMaxWidth().then(modifier), shape = RoundedCornerShape(20.dp), scale = 1f, ring = false, requester = requester, onClick = onClick, fill = Mui.Raised) { focused ->
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Mui.Raised.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1066,6 +1108,7 @@ private fun MuiMatchDrawer(
 
     // "Follow <team>" buttons at the bottom: Left from the last channel row goes to them.
     val followReq = remember { FocusRequester() }
+    var recordOpen by remember { mutableStateOf(false) }
     MuiScale {
     Box(Modifier.fillMaxSize().background(Mui.Veil).muiSideKeysInside()) {
         LazyColumn(
@@ -1128,7 +1171,7 @@ private fun MuiMatchDrawer(
                         )
                     }
                     if (best != null && ev.state != GameState.POST) {
-                        MuiPill(stringResource(R.string.mui_record), false, off = Mui.Raised, height = 46.dp, vector = Icons.Filled.FiberManualRecord, onClick = { LiveTvNotice.show(vm.record(ev, best, league?.minutes ?: 180)); onClose() })
+                        MuiPill(stringResource(R.string.mui_record), false, off = Mui.Raised, height = 46.dp, vector = Icons.Filled.FiberManualRecord, onClick = { recordOpen = true })
                     }
                     if (best != null && best.catchup && ev.state == GameState.LIVE) {
                         MuiPill(stringResource(R.string.mui_from_the_start), false, off = Mui.Raised, height = 46.dp, onClick = {
@@ -1190,6 +1233,9 @@ private fun MuiMatchDrawer(
                     }
                 }
             }
+        }
+        if (recordOpen && live.isNotEmpty()) {
+            MuiRecordGameDialog(vm, ev, live, league?.minutes ?: 180, onClose = { recordOpen = false }, onRecorded = onClose)
         }
     }
     }
@@ -1267,15 +1313,22 @@ private fun MuiLeagues(
 ) {
     val grouped = remember(settings, follows) {
         val order = SportsCatalog.sportsOrder(settings)
-        vm.repo.activeLeagues(settings, follows).filter { !it.guideOnly }.groupBy { it.sport }.toList()
+        // Every league that has data, the ones your region shows first (so AFCON, the Algerian league and the rest of
+        // the world's competitions are all reachable here, not only the ones switched on for your region).
+        val onNow = vm.repo.activeLeagues(settings, follows).mapTo(HashSet()) { it.id }
+        SportsCatalog.ordered(settings).filter { it.espnPath != null && !it.guideOnly }
+            .sortedBy { if (it.id in onNow) 0 else 1 }
+            .groupBy { it.sport }.toList()
             .sortedBy { order.indexOf(it.first).let { i -> if (i < 0) 99 else i } }
     }
     val shown = remember(grouped, sportName) { grouped.filter { sportName == null || it.first.name == sportName } }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
         shown.forEach { (sport, leagues) ->
             item(key = "s:${sport.name}") {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)) {
-                    MuiText(if (sportName != null) "All ${sport.label.lowercase()} leagues" else sport.label, size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp, end = 48.dp)) {
+                    MuiText(if (sportName != null) "All ${sport.label.lowercase()} leagues" else sport.label, size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.weight(1f))
+                    // The hint keeps its full width: the title gives way first, the hint is never clipped at the edge.
                     MuiText("Hold OK on a league for its options", size = 16, color = Mui.Dim)
                 }
             }

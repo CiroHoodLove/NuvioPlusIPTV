@@ -159,6 +159,7 @@ internal fun MuiLiveTvScreen(
     var groupMenu by remember { mutableStateOf<ChannelGroup?>(null) }
     var pinFor by remember { mutableStateOf<ChannelGroup?>(null) }
     var toolsOpen by remember { mutableStateOf(false) }
+    var displayOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     // Set by the category list: the group whose first channel should take the focus once it has loaded.
     var jumpGroup by remember { mutableStateOf<String?>(null) }
@@ -370,12 +371,13 @@ internal fun MuiLiveTvScreen(
         }
         groupMenu?.let { g -> MuiCategoryOptions(vm, g, onClose = { groupMenu = null; groupRestoreTick++ }) }
         pinFor?.let { g ->
-            MuiTextPrompt(
-                title = stringResource(R.string.mui_enter_pin), initial = "", numeric = true, secret = true,
-                hint = g.title,
+            var pinWrong by remember(g.id) { mutableStateOf(0) }
+            MuiPinDialog(
+                title = "Enter your PIN", subtitle = g.title, confirmLabel = "Unlock",
+                wrongCount = pinWrong,
                 onDone = { pin ->
                     if (vm.unlockGroup(g, pin)) { vm.selectGroup(g.id); jumpGroup = g.id; pinFor = null }
-                    else LiveTvNotice.show("Wrong PIN")
+                    else pinWrong++
                 },
                 onClose = { pinFor = null },
             )
@@ -390,10 +392,12 @@ internal fun MuiLiveTvScreen(
                 onClose = { searchOpen = false },
             )
         }
+        if (displayOpen) MuiGuideDisplayPanel(vm, onClose = { displayOpen = false })
         if (toolsOpen) {
             MuiMenu(
                 title = stringResource(R.string.mui_live_tv), subtitle = stringResource(R.string.mui_tools), onClose = { toolsOpen = false },
                 items = listOf(
+                    MuiItem("Guide display", hint = "Info panel and layout of the guide", icon = Icons.Filled.Tune) { toolsOpen = false; displayOpen = true },
                     MuiItem(stringResource(R.string.mui_live_tv_settings)) { toolsOpen = false; onOpenSettings() },
                     MuiItem(stringResource(R.string.mui_recordings)) { toolsOpen = false; onOpenRecordings() },
                     MuiItem(stringResource(R.string.mui_multiview)) { toolsOpen = false; onOpenMultiview() },

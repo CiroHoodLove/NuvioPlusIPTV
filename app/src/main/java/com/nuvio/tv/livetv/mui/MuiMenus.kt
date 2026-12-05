@@ -301,7 +301,7 @@ internal fun MuiTextPrompt(
 
 // ------------------------------------------------------------------ channel options
 
-private enum class ChannelSheet { MENU, RENAME, NUMBER, LOGO, EPG, ARCHIVE, INFO, COPY, COPY_SEVERAL, VISIBILITY }
+private enum class ChannelSheet { MENU, RENAME, NUMBER, LOGO, EPG, ARCHIVE, INFO, SCHEDULE, COPY, COPY_SEVERAL, VISIBILITY }
 
 /**
  * Channel options (long press OK on a channel, or the Options button): favorite, record, rename,
@@ -367,6 +367,7 @@ internal fun MuiChannelOptions(
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); onClose()
                     })
                     add(MuiItem(stringResource(R.string.mui_record), icon = Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; onClose() })
+                    add(MuiItem("Schedule a recording…", hint = "Pick a time, once or on repeat", icon = Icons.Filled.Schedule) { sheet = ChannelSheet.SCHEDULE })
                     if (vm.canWatchFromStart(channel)) {
                         add(MuiItem(vm.restartLabel(channel), icon = Icons.Filled.Replay) {
                             if (vm.watchFromStart(channel)) { onClose(); onWatchFull() } else LiveTvNotice.show("This channel can't replay that")
@@ -443,7 +444,15 @@ internal fun MuiChannelOptions(
             onClose = { sheet = ChannelSheet.MENU },
         )
         ChannelSheet.ARCHIVE -> MuiArchiveSheet(vm, channel, onBack = { sheet = ChannelSheet.MENU }, onPlay = { onClose(); onWatchFull() })
-        ChannelSheet.INFO -> MuiProgramInfo(channel, vm.currentProgram(channel.key, vm.now.value), use24h, onBack = { sheet = ChannelSheet.MENU })
+        ChannelSheet.INFO -> MuiProgramInfoDialog(
+            vm, channel,
+            vm.currentProgram(channel.key, vm.now.value)?.takeIf { !com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(it.title) }
+                ?: vm.programs.value[channel.key]?.firstOrNull { it.startMs > vm.now.value },
+            onWatch = { onWatch(channel) }, onWatchFull = onWatchFull,
+            onFindInNuvio = { p -> vm.findInNuvio(p, channel, onTitle = onOpenNuvioTitle, onSearch = onFindInNuvio) },
+            onBack = { sheet = ChannelSheet.MENU }, onCloseAll = onClose,
+        )
+        ChannelSheet.SCHEDULE -> MuiScheduleRecording(vm, channel, onClose = { sheet = ChannelSheet.MENU })
         ChannelSheet.COPY -> MuiCopyOne(vm, channel, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.COPY_SEVERAL -> MuiCopySeveral(vm, channel, channels, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)
         ChannelSheet.VISIBILITY -> MuiChannelVisibility(vm, onBack = { sheet = ChannelSheet.MENU }, onDone = onClose)

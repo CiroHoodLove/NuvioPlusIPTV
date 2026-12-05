@@ -12,6 +12,9 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Star
@@ -24,6 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 import com.nuvio.tv.livetv.model.LiveChannel
@@ -62,26 +68,48 @@ internal fun MuiPlayerSheet(
             val audioTracks = remember(channel.key, pb.isPlaying) { runCatching { vm.playback.audioTracks() }.getOrDefault(emptyList()) }
             val sleepAt by vm.sleepAtMs.collectAsState()
             val noLangs = stringResource(R.string.mui7_no_other_langs)
-            MuiMenu(
-                title = stringResource(R.string.mui7_gear_title), subtitle = channel.name, onClose = close,
-                items = buildList {
-                    add(MuiItem(stringResource(if (recording) R.string.mui7_stop_recording else R.string.mui_record),
-                        icon = if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; close() })
-                    if (!recording) add(MuiItem(stringResource(R.string.mui7_record_until), icon = Icons.Filled.Timer) { open(PlayerSheet.RECORD_UNTIL) })
-                    add(MuiItem(stringResource(R.string.mui7_audio_lang), hint = runCatching { vm.playback.audioLabel() }.getOrNull(), icon = Icons.Filled.Headphones) {
+            val previous = remember(channel.key) { vm.previousChannel()?.takeIf { it.key != channel.key } }
+            val audioHint = runCatching { vm.playback.audioLabel() }.getOrNull()
+            val first = remember { androidx.compose.ui.focus.FocusRequester() }
+            androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
+            MuiSidePanel(title = stringResource(R.string.mui7_gear_title), subtitle = channel.name, onClose = close) {
+                androidx.compose.foundation.layout.Row(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                ) {
+                    MuiGearTile(
+                        if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                        stringResource(if (recording) R.string.mui7_stop_recording else R.string.mui_record),
+                        modifier = androidx.compose.ui.Modifier.weight(1f), value = if (recording) "Recording" else null, active = recording, requester = first,
+                    ) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; close() }
+                    MuiGearTile(Icons.Filled.Headphones, "Audio", modifier = androidx.compose.ui.Modifier.weight(1f), value = audioHint) {
                         if (audioTracks.size > 1) onAudio() else LiveTvNotice.show(noLangs)
-                    })
-                    add(MuiItem(stringResource(R.string.mui7_subtitles), hint = stringResource(if (subsOn) R.string.mui7_on else R.string.mui7_subs_off), icon = Icons.Filled.ClosedCaption) { open(PlayerSheet.SUBS) })
-                    add(MuiItem(stringResource(R.string.mui7_audio_sync), hint = ChannelAudioSync.ms(channel.key).let { if (it == 0) null else "$it ms" }, icon = Icons.Filled.GraphicEq) { open(PlayerSheet.SYNC) })
-                    add(MuiItem(stringResource(R.string.mui7_favorite), icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder) { vm.toggleFavorite(channel); close() })
-                    add(MuiItem(stringResource(R.string.mui_add_to_multiview), icon = Icons.Filled.GridView) {
+                    }
+                    MuiGearTile(Icons.Filled.ClosedCaption, stringResource(R.string.mui7_subtitles), modifier = androidx.compose.ui.Modifier.weight(1f),
+                        value = stringResource(if (subsOn) R.string.mui7_on else R.string.mui7_subs_off), active = subsOn) { open(PlayerSheet.SUBS) }
+                    MuiGearTile(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, stringResource(R.string.mui7_favorite),
+                        modifier = androidx.compose.ui.Modifier.weight(1f), value = if (isFavorite) "Added" else null, active = isFavorite) { vm.toggleFavorite(channel); close() }
+                }
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(14.dp))
+                val sleepHint = sleepAt?.let { m -> "${((m - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)} min" }
+                val syncMs = ChannelAudioSync.ms(channel.key)
+                MuiGearGrid(buildList<@Composable (androidx.compose.ui.Modifier) -> Unit> {
+                    if (vm.canWatchFromStart(channel)) add { m -> MuiGearButton(Icons.Filled.Replay, vm.restartLabel(channel), m) {
+                        if (vm.watchFromStart(channel)) close() else LiveTvNotice.show("This channel can't replay that")
+                    } }
+                    add { m -> MuiGearButton(Icons.Filled.GridView, stringResource(R.string.mui_add_to_multiview), m) {
                         com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); close()
-                    })
-                    add(MuiItem(stringResource(R.string.mui7_sleep), hint = sleepAt?.let { m -> "${((m - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)} min" }, icon = Icons.Filled.Bedtime) { open(PlayerSheet.SLEEP) })
-                    add(MuiItem(stringResource(R.string.mui7_stream_info), icon = Icons.Filled.Info) { open(PlayerSheet.INFO) })
-                    add(MuiItem(stringResource(R.string.mui_channel_options), icon = Icons.Filled.MoreHoriz) { onOptions() })
-                },
-            )
+                    } }
+                    if (!recording) add { m -> MuiGearButton(Icons.Filled.Timer, stringResource(R.string.mui7_record_until), m) { open(PlayerSheet.RECORD_UNTIL) } }
+                    add { m -> MuiGearButton(Icons.Filled.Bedtime, stringResource(R.string.mui7_sleep), m, hint = sleepHint) { open(PlayerSheet.SLEEP) } }
+                    if (previous != null) add { m -> MuiGearButton(Icons.Filled.History, "Previous channel", m, hint = previous.name) { onPickChannel(previous) } }
+                    add { m -> MuiGearButton(Icons.Filled.GraphicEq, stringResource(R.string.mui7_audio_sync), m, hint = if (syncMs == 0) null else "$syncMs ms") { open(PlayerSheet.SYNC) } }
+                    add { m -> MuiGearButton(Icons.Filled.Info, stringResource(R.string.mui7_stream_info), m) { open(PlayerSheet.INFO) } }
+                    add { m -> MuiGearButton(Icons.Filled.Refresh, "Reload stream", m) { vm.playback.retry(); close() } }
+                    add { m -> MuiGearButton(Icons.Filled.VisibilityOff, "Hide channel", m) { vm.hideChannel(channel); LiveTvNotice.show("Hidden. Bring it back from Manage visibility."); close() } }
+                    add { m -> MuiGearButton(Icons.Filled.MoreHoriz, stringResource(R.string.mui_channel_options), m) { onOptions() } }
+                })
+            }
         }
         PlayerSheet.SUBS -> {
             val opts = remember(channel.key) { runCatching { vm.playback.subtitleTracks() }.getOrDefault(emptyList()) }
@@ -140,10 +168,22 @@ internal fun MuiPlayerSheet(
         PlayerSheet.BACKUPS -> {
             val feeds = remember(channel.key) { vm.backupsFor(channel) }
             val playing = stringResource(R.string.mui7_backup_playing)
+            // The copies grouped by quality (FHD / HD / SD / other), the one playing marked.
+            val groups = remember(feeds) {
+                feeds.withIndex().groupBy { backupQuality(it.value.name) }
+                    .toList().sortedBy { QUALITY_ORDER.indexOf(it.first).let { i -> if (i < 0) QUALITY_ORDER.size else i } }
+            }
             MuiMenu(
-                title = stringResource(R.string.mui7_backups_title), subtitle = channel.name, onClose = close,
-                items = if (feeds.size < 2) listOf(MuiItem(stringResource(R.string.mui7_backups_none), header = true)) else feeds.mapIndexed { i, c ->
-                    MuiItem(c.name, hint = if (i == 0) playing else c.group, logo = c.logo, selected = i == 0, icon = Icons.Filled.Tv) { if (i > 0) onPickChannel(c) else close() }
+                title = stringResource(R.string.mui7_backups_title),
+                subtitle = if (feeds.size < 2) channel.name else "${channel.name} · ${feeds.size} copies", onClose = close, wide = true,
+                items = if (feeds.size < 2) listOf(MuiItem(stringResource(R.string.mui7_backups_none), header = true)) else buildList {
+                    groups.forEach { (quality, rows) ->
+                        add(MuiItem(quality, header = true))
+                        rows.forEach { (i, c) ->
+                            add(MuiItem(c.name, hint = listOfNotNull(if (i == 0) playing.uppercase() else null, c.group.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { null },
+                                logo = c.logo, selected = i == 0, icon = Icons.Filled.Tv) { if (i > 0) onPickChannel(c) else close() })
+                        }
+                    }
                 },
             )
         }
@@ -164,4 +204,18 @@ private fun streamRows(vm: LiveTvViewModel, channel: LiveChannel, pb: LivePlayba
     if (pb.videoHeight > 0) add("Resolution" to (qualityLabel(pb.videoHeight)?.let { "${pb.videoHeight}p  ($it)" } ?: "${pb.videoHeight}p"))
     runCatching { vm.playback.audioLabel() }.getOrNull()?.let { add("Audio" to it) }
     runCatching { vm.playback.captionsInfo() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { add("Captions" to it) }
+}
+
+private val QUALITY_ORDER = listOf("4K", "FHD", "HD", "SD", "Other quality")
+
+/** The quality a copy's name claims (4K / FHD / HD / SD), or "Other quality". */
+private fun backupQuality(name: String): String {
+    val u = name.uppercase()
+    return when {
+        Regex("\\b(4K|UHD)\\b").containsMatchIn(u) -> "4K"
+        Regex("\\bFHD\\b").containsMatchIn(u) || "1080" in u -> "FHD"
+        Regex("\\bHD\\b").containsMatchIn(u) || "720" in u -> "HD"
+        Regex("\\bSD\\b").containsMatchIn(u) -> "SD"
+        else -> "Other quality"
+    }
 }

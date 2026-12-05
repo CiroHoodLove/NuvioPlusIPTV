@@ -53,22 +53,23 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
             onDone = { vm.renameGroup(group.id, it.trim().ifBlank { null }); onClose() },
             onClose = back,
         )
-        GroupSheet.NEW -> MuiTextPrompt(
+        GroupSheet.NEW -> MuiNameDialog(
             title = stringResource(R.string.mui7_new_group),
             initial = "",
             hint = stringResource(R.string.mui7_new_group_name),
+            confirmLabel = "Create",
             onDone = { name -> if (name.isNotBlank()) vm.createGroupWith(name.trim(), null); onClose() },
             onClose = back,
         )
         GroupSheet.PIN -> {
             val removed = stringResource(R.string.mui7_lock_removed)
-            val wrong = stringResource(R.string.mui7_wrong_pin)
-            MuiTextPrompt(
-                title = stringResource(R.string.mui_enter_pin), initial = "", numeric = true, secret = true,
-                hint = group.title,
+            var wrongTries by remember { mutableStateOf(0) }
+            MuiPinDialog(
+                title = "Enter your PIN to remove the lock", subtitle = group.title, confirmLabel = "Remove lock",
+                wrongCount = wrongTries,
                 onDone = { pin ->
                     if (vm.checkPin(pin)) { vm.setGroupLocked(group.id, false); LiveTvNotice.show(removed); onClose() }
-                    else LiveTvNotice.show(wrong)
+                    else wrongTries++
                 },
                 onClose = back,
             )
@@ -125,13 +126,12 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
                 },
             )
         }
-        GroupSheet.DELETE -> MuiMenu(
-            title = stringResource(R.string.mui7_delete_group), subtitle = String.format(stringResource(R.string.mui7_delete_group_q), group.title), onClose = back,
-            focusIndex = 1,
-            items = listOf(
-                MuiItem(stringResource(R.string.mui7_delete), danger = true, icon = Icons.Filled.Delete) { vm.deleteGroup(group.id); onClose() },
-                MuiItem(stringResource(R.string.mui7_cancel), icon = Icons.Filled.Check) { back() },
-            ),
+        GroupSheet.DELETE -> MuiConfirmDialog(
+            title = stringResource(R.string.mui7_delete_group),
+            message = String.format(stringResource(R.string.mui7_delete_group_q), group.title),
+            confirmLabel = stringResource(R.string.mui7_delete),
+            onConfirm = { vm.deleteGroup(group.id); onClose() },
+            onClose = back,
         )
         GroupSheet.VISIBILITY -> {
             val all = remember { vm.groupsWithHidden() }

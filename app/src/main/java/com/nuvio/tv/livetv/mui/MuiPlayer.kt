@@ -437,35 +437,39 @@ private fun BarHeader(
     logoSize: androidx.compose.ui.unit.Dp,
     stacked: Boolean,
 ) {
+    // The bar is split down the middle. The left half is only the channel (logo and name). Everything about the
+    // programme starts on the middle line: the time, then LIVE / NEXT, then the title (the title is what gets cut).
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(0.30f), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             MuiLogo(channel?.logo, logoSize, name = channel?.name)
             Spacer(Modifier.width(18.dp))
             ChannelName(channel, Modifier.weight(1f, fill = false))
         }
-        Column(Modifier.weight(0.46f)) {
-            val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
-            val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
-            // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,
-            // only the title next to it is.
-            val tw = timeWidth(listOf(curTime, nextTime, if (use24h) "00:00" else "12:59 PM"), if (stacked) 17 else 19)
-            if (stacked) {
-                StackedLine(curTime, live = true, title = title, dim = false, timeWidth = tw)
-                if (next != null) StackedLine(nextTime, live = false, title = next.title, dim = true, timeWidth = tw)
-            } else {
-                InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null, timeWidth = tw)
-                if (next != null) InlineLine(nextTime, live = false, title = next.title, dim = true, showTag = true, timeWidth = tw)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
+                val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
+                // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,
+                // only the title next to it is.
+                val tw = timeWidth(listOf(curTime, nextTime, if (use24h) "00:00" else "12:59 PM"), if (stacked) 17 else 19)
+                if (stacked) {
+                    StackedLine(curTime, live = true, title = title, dim = false, timeWidth = tw)
+                    if (next != null) StackedLine(nextTime, live = false, title = next.title, dim = true, timeWidth = tw)
+                } else {
+                    InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null, timeWidth = tw)
+                    if (next != null) InlineLine(nextTime, live = false, title = next.title, dim = true, showTag = true, timeWidth = tw)
+                }
             }
-        }
-        // The guide (EPG) of what is on: when it started and ends, and how long is left.
-        Column(Modifier.weight(0.24f).padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+            // The guide (EPG) of what is on: when it started and ends, and how long is left (only as wide as it needs).
             if (cur != null && pb.catchupTitle == null) {
-                MuiText(
-                    stringResource(R.string.mui8_ends_at, formatClock(cur.startMs, use24h), formatClock(cur.stopMs, use24h)),
-                    size = 17, weight = FontWeight.SemiBold,
-                )
-                val left = ((cur.stopMs - now) / 60_000L).coerceAtLeast(0L).toInt()
-                MuiText(stringResource(R.string.mui8_min_left, left), size = 15, color = Mui.Dim, modifier = Modifier.padding(top = 3.dp))
+                Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
+                    MuiText(
+                        stringResource(R.string.mui8_ends_at, formatClock(cur.startMs, use24h), formatClock(cur.stopMs, use24h)),
+                        size = 17, weight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                    val left = ((cur.stopMs - now) / 60_000L).coerceAtLeast(0L).toInt()
+                    MuiText(stringResource(R.string.mui8_min_left, left), size = 15, color = Mui.Dim, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                }
             }
         }
     }
@@ -475,7 +479,7 @@ private fun BarHeader(
 private fun ChannelName(channel: LiveChannel?, modifier: Modifier) {
     Column(modifier) {
         Icon(Icons.Filled.KeyboardArrowUp, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
-        MuiText(if (channel != null) "${channel.number} ${channel.name}" else "", size = 26, weight = FontWeight.SemiBold)
+        MuiText(if (channel != null) "${channel.number} ${channel.name}" else "", size = 26, weight = FontWeight.SemiBold, maxLines = 1)
         Icon(Icons.Filled.KeyboardArrowDown, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
     }
 }

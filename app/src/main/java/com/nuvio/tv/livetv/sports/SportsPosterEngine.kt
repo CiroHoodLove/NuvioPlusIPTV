@@ -22,6 +22,8 @@ internal data class EventArt(
     val thumb: String? = null,
     val fanart: String? = null,
     val banner: String? = null,
+    /** A trailer or highlight link (YouTube) when TheSportsDB has one for the event. */
+    val video: String? = null,
 ) {
     val hasAny: Boolean get() = poster != null || thumb != null || fanart != null || banner != null
 

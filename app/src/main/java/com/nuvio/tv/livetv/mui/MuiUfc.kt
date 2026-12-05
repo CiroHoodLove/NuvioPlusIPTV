@@ -1,0 +1,299 @@
+package com.nuvio.tv.livetv.mui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.nuvio.tv.livetv.record.LiveTvNotice
+import com.nuvio.tv.livetv.sports.ChannelMatch
+import com.nuvio.tv.livetv.sports.EventArt
+import com.nuvio.tv.livetv.sports.GameState
+import com.nuvio.tv.livetv.sports.SportsCatalog
+import com.nuvio.tv.livetv.sports.SportsEvent
+import com.nuvio.tv.livetv.sports.SportsLaunch
+import com.nuvio.tv.livetv.sports.SportsPosters
+import com.nuvio.tv.livetv.sports.SportsViewModel
+import com.nuvio.tv.livetv.ui.formatClock
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** The league the UFC page is about (ESPN's "mma/ufc"). */
+internal const val UFC_LEAGUE_ID = "mma/ufc"
+
+/** Short name for a poster tile: "UFC 325: Volkanovski vs. Lopes 2" -> "UFC 325". */
+private fun shortName(title: String): String = title.substringBefore(":").trim().ifEmpty { title }
+
+private fun hasRealTime(ev: SportsEvent): Boolean {
+    if (!ev.hasTime) return false
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = ev.startMs }
+    return !(c.get(java.util.Calendar.HOUR_OF_DAY) == 0 && c.get(java.util.Calendar.MINUTE) == 0)
+}
+
+/** TheSportsDB's pictures for each of [list] (looked up one after the other, cached by SportsPosters, shown as they arrive). */
+@Composable
+private fun rememberArts(list: List<SportsEvent>): Map<String, EventArt> {
+    val ctx = LocalContext.current
+    val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
+    val key = list.joinToString(",") { it.id }
+    val arts by produceState(emptyMap<String, EventArt>(), key) {
+        var got = HashMap<String, EventArt>()
+        for (ev in list) {
+            if (!SportsPosters.wants(ev, league)) continue
+            val art = SportsPosters.peek(ev) ?: SportsPosters.artFor(ctx, ev, league)
+            if (art != null) { got = HashMap(got).also { it[ev.id] = art }; value = got }
+        }
+    }
+    return arts
+}
+
+/**
+ * The UFC page of the design: the next event as a hero (poster, name, when, Watch), trailers and highlights, and a
+ * row of event posters. Every event opens its own page. Events come from the same sports feed as the rest of Sports;
+ * the pictures and trailer links from TheSportsDB (no key = nothing to show, never a made-up entry).
+ */
+@Composable
+internal fun MuiUfcPage(
+    vm: SportsViewModel,
+    events: List<SportsEvent>,
+    now: Long,
+    use24h: Boolean,
+    onOpen: (SportsEvent) -> Unit,
+    onWatch: (SportsEvent, ChannelMatch) -> Unit,
+) {
+    val matches by vm.matches.collectAsStateWithLifecycle()
+    val ufc = remember(events) { events.filter { it.leagueId == UFC_LEAGUE_ID }.distinctBy { it.id } }
+    val upcoming = remember(ufc, now / 600_000L) { ufc.filter { it.state != GameState.POST }.sortedBy { it.startMs } }
+    val past = remember(ufc) { ufc.filter { it.state == GameState.POST }.sortedByDescending { it.startMs } }
+    val shown = remember(upcoming, past) { (upcoming + past).take(14) }
+    val arts = rememberArts(shown)
+    val ctx = LocalContext.current
+    val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val next = upcoming.firstOrNull()
+    val trailers = remember(shown, arts) { shown.filter { arts[it.id]?.video != null } }
+    val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
+    val base = officialLeagueColor(league)
+
+    if (ufc.isEmpty()) {
+        MuiText("No UFC events in the feed yet.", size = 18, color = Mui.Dim, modifier = Modifier.padding(top = 24.dp))
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
+        if (next != null) item(key = "hero") {
+            val art = arts[next.id]
+            val watchable = matches[next.id].orEmpty().sortedByDescending { it.score }.firstOrNull()
+            Row(
+                Modifier.fillMaxWidth().padding(end = 48.dp).height(112.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Brush.horizontalGradient(listOf(deepen(base), Mui.Card))),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MuiFocusBox(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(22.dp), scale = 1f, glow = true, onClick = { onOpen(next) }) { _ ->
+                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UfcPoster(art, next, Modifier.fillMaxHeight().aspectRatio(2f / 3f))
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            val whenText = dayFmt.format(Date(next.startMs)).uppercase() + (if (hasRealTime(next)) " " + formatClock(next.startMs, use24h) else "")
+                            MuiText("NEXT EVENT · $whenText", size = 14, weight = FontWeight.Bold, color = Color(0xFFE6E8EC))
+                            MuiText(next.title, size = 30, weight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                            val sub = listOfNotNull(next.subtitle, next.note).filter { it.isNotBlank() }.joinToString(" · ")
+                            if (sub.isNotEmpty()) MuiText(sub, size = 16, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+                Box(Modifier.padding(horizontal = 24.dp)) {
+                    MuiPill("Watch", true, vector = Icons.Filled.PlayArrow, onClick = {
+                        if (watchable != null) onWatch(next, watchable) else onOpen(next)
+                    })
+                }
+            }
+        }
+        if (trailers.isNotEmpty()) {
+            item(key = "trailers-title") { MuiText("Trailers and highlights", size = 22, weight = FontWeight.ExtraBold) }
+            item(key = "trailers") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
+                    items(trailers, key = { it.id }) { ev ->
+                        val art = arts[ev.id]
+                        val image = art?.thumb ?: art?.fanart ?: art?.banner ?: art?.poster
+                        Column(Modifier.width(218.dp)) {
+                            MuiFocusBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(16.dp), scale = 1f, glow = true, onClick = {
+                                val url = art?.video
+                                if (url != null) {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                        .onFailure { LiveTvNotice.show("No app on this TV can open the trailer") }
+                                }
+                            }) { _ ->
+                                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Mui.Raised)) {
+                                    if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    Box(
+                                        Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) { MuiText("UFC", size = 12, weight = FontWeight.Black) }
+                                    Box(Modifier.align(Alignment.Center).size(42.dp).clip(CircleShape).background(Color(0x990D0D0D)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                                    }
+                                }
+                            }
+                            MuiText(shortName(ev.title) + " · " + (if (ev.state == GameState.POST) "Highlights" else "Official trailer"), size = 16, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "events-title") { MuiText("Events", size = 22, weight = FontWeight.ExtraBold) }
+        item(key = "events") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
+                items(shown, key = { it.id }) { ev ->
+                    Column(Modifier.width(112.dp)) {
+                        MuiFocusBox(Modifier.fillMaxWidth().aspectRatio(2f / 3f), shape = RoundedCornerShape(14.dp), scale = 1f, glow = true, onClick = { onOpen(ev) }) { _ ->
+                            UfcPoster(arts[ev.id], ev, Modifier.fillMaxSize())
+                        }
+                        MuiText(shortName(ev.title), size = 16, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                        MuiText(dateFmt.format(Date(ev.startMs)), size = 13, color = Mui.Dim, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An event's poster (or, until it is known, a drawn tile in the UFC colour with the event's name). */
+@Composable
+private fun UfcPoster(art: EventArt?, ev: SportsEvent, modifier: Modifier) {
+    val url = art?.poster ?: art?.thumb ?: art?.fanart
+    var failed by remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Mui.Raised)) {
+        if (url != null && !failed) {
+            AsyncImage(model = url, contentDescription = ev.title, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize(), onError = { failed = true })
+        } else {
+            val base = officialLeagueColor(SportsCatalog.league(UFC_LEAGUE_ID))
+            Box(Modifier.fillMaxSize().angleGradient(listOf(vivid(base), cardMiddle(vivid(base), vivid(companion(base))), vivid(companion(base))), 135f, listOf(0f, 0.5f, 1f)), contentAlignment = Alignment.Center) {
+                MuiText(shortName(ev.title), size = 17, weight = FontWeight.Black, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3, modifier = Modifier.padding(8.dp))
+            }
+        }
+    }
+}
+
+/**
+ * The page of one UFC event: the poster, the date, the name, a few lines about it, Watch and Remind me, and where to
+ * watch it on your own channels (or, once it is over, its replays and highlights).
+ */
+@Composable
+internal fun MuiUfcEventPage(
+    vm: SportsViewModel,
+    ev: SportsEvent,
+    use24h: Boolean,
+    onBack: () -> Unit,
+    onWatch: (ChannelMatch) -> Unit,
+    onWatchHighlight: (ChannelMatch) -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val matches by vm.matches.collectAsStateWithLifecycle()
+    val vod by vm.repo.vodMatches.collectAsStateWithLifecycle()
+    val vids by vm.repo.videoMatches.collectAsStateWithLifecycle()
+    val follows by vm.follows.collectAsStateWithLifecycle()
+    DisposableEffect(ev.id) {
+        vm.repo.openGame(ev)
+        onDispose { vm.repo.closeGame(ev.id) }
+    }
+    val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
+    val art = rememberArts(listOf(ev))[ev.id]
+    val channels = matches[ev.id].orEmpty().sortedByDescending { it.score }
+    val replays = vod[ev.id].orEmpty() + vids[ev.id].orEmpty()
+    val reminded = follows.reminders.any { it.eventId == ev.id }
+    val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(ev.id) { runCatching { first.requestFocus() } }
+    val about = ev.about?.takeIf { it.isNotBlank() }
+        ?: listOfNotNull(ev.subtitle, ev.note).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { league?.name ?: "UFC" }
+
+    Row(Modifier.fillMaxSize().padding(end = 48.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Box(Modifier.width(210.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(18.dp))) {
+            UfcPoster(art, ev, Modifier.fillMaxSize())
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
+            item {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Mui.Raised).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            MuiText(dateFmt.format(Date(ev.startMs)) + (if (hasRealTime(ev)) " · " + formatClock(ev.startMs, use24h) else ""), size = 15, weight = FontWeight.SemiBold, color = Mui.Dim)
+                        }
+                    }
+                    MuiText(ev.title, size = 34, weight = FontWeight.ExtraBold, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
+                    MuiText(about, size = 17, color = Mui.Dim, maxLines = 4, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val best = channels.firstOrNull()
+                    if (ev.state != GameState.POST) {
+                        MuiPill("Watch", true, requester = first, vector = Icons.Filled.Tv, onClick = {
+                            if (best != null) onWatch(best) else LiveTvNotice.show("None of your channels show this yet")
+                        })
+                    }
+                    if (ev.state == GameState.PRE) {
+                        MuiPill(
+                            if (reminded) "Reminder on" else "Remind me", reminded, off = Mui.Raised,
+                            vector = if (reminded) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsNone,
+                            onClick = { vm.repo.toggleReminder(ev) },
+                        )
+                    }
+                }
+            }
+            if (ev.state != GameState.POST) {
+                item { MuiText("Where to watch", size = 22, weight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp)) }
+                if (channels.isEmpty()) item { MuiText("None of your channels show this yet.", size = 17, color = Mui.Dim) }
+                items(channels.take(12)) { m ->
+                    ChannelPlayRow(m, null, Mui.Dim, null) { onWatch(m) }
+                }
+            } else {
+                item { MuiText("Replays and highlights", size = 22, weight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp)) }
+                if (replays.isEmpty()) item { MuiText("Looking for videos…", size = 17, color = Mui.Dim) }
+                items(replays.take(14)) { m ->
+                    ChannelPlayRow(m, null, Mui.Dim, null) { onWatchHighlight(m) }
+                }
+            }
+        }
+    }
+}

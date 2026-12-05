@@ -192,6 +192,7 @@ internal object SportsPosters {
                     thumb = text("strThumb")?.let { https(it) },
                     fanart = text("strFanart")?.let { https(it) },
                     banner = text("strBanner")?.let { https(it) },
+                    video = text("strVideo")?.let { https(it) },
                 ),
             )
         }
@@ -219,7 +220,7 @@ internal object SportsPosters {
                     fun text(n: String): String? = if (o.isNull(n)) null else o.optString(n).takeIf { it.isNotEmpty() && it != "null" }
                     synchronized(this) {
                         entries[k] = ArtStore.Entry(
-                            EventArt(text("p"), text("t"), text("f"), text("b")),
+                            EventArt(text("p"), text("t"), text("f"), text("b"), text("v")),
                             o.optLong("at"),
                         )
                     }
@@ -265,6 +266,7 @@ internal object SportsPosters {
                         v.art.thumb?.let { put("t", it) }
                         v.art.fanart?.let { put("f", it) }
                         v.art.banner?.let { put("b", it) }
+                        v.art.video?.let { put("v", it) }
                     })
                 }
                 val tmp = File(file.parentFile, file.name + ".tmp")
