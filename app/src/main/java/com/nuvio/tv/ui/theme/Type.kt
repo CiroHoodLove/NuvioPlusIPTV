@@ -1,7 +1,7 @@
 package com.nuvio.tv.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.text.ExperimentalFontApi
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -16,7 +16,7 @@ import com.nuvio.tv.domain.model.AppFont
 
 // The fonts are variable files: each weight must ask the file for its own wght axis value, otherwise every weight
 // draws at the file's default (regular) and bold text never looks bold.
-@OptIn(ExperimentalFontApi::class)
+@OptIn(ExperimentalTextApi::class)
 private fun variableFamily(res: Int): FontFamily = FontFamily(
     listOf(
         FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
