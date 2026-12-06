@@ -94,7 +94,7 @@ internal object SportsPosters {
                 sport = league?.sport?.let { tsdbSport(it) },
                 multiDay = league?.kind == LeagueKind.EVENT || ev.sessions.isNotEmpty(),
                 leagueName = league?.name,
-                leagueFallback = league?.sport == Sport.TENNIS,
+                leagueFallback = league?.sport == Sport.TENNIS || league?.sport == Sport.FIGHTING,
             )
         )
     }

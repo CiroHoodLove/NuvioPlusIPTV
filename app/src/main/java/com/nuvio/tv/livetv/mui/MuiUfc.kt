@@ -113,7 +113,11 @@ internal fun MuiUfcPage(
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val next = upcoming.firstOrNull()
-    val trailers = remember(shown, arts) { shown.filter { arts[it.id]?.video != null } }
+    // A trailer per upcoming event (past ones: highlights): TheSportsDB's own video when it has one, else the YouTube
+    // search for that event's official trailer (opens the YouTube app), so the row is never missing.
+    val trailers = remember(shown) { shown.take(8) }
+    fun trailerUrl(ev: SportsEvent, art: EventArt?): String = art?.video
+        ?: ("https://www.youtube.com/results?search_query=" + Uri.encode("UFC " + shortName(ev.title) + " " + (if (ev.state == GameState.POST) "highlights" else "official trailer")))
     val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
     val base = officialLeagueColor(league)
 
@@ -125,33 +129,39 @@ internal fun MuiUfcPage(
         if (next != null) item(key = "hero") {
             val art = arts[next.id]
             val watchable = matches[next.id].orEmpty().sortedByDescending { it.score }.firstOrNull()
-            Row(
-                Modifier.fillMaxWidth().padding(end = 48.dp).height(112.dp).clip(RoundedCornerShape(22.dp))
+            val backdrop = art?.backdrop ?: art?.poster
+            var backOk by remember(backdrop) { androidx.compose.runtime.mutableStateOf(true) }
+            // The hero at the top of the page: the event's wide picture behind, its poster, name, date and Watch.
+            Box(
+                Modifier.fillMaxWidth().padding(end = 48.dp).height(236.dp).clip(RoundedCornerShape(24.dp))
                     .background(Brush.horizontalGradient(listOf(deepen(base), Mui.Card))),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MuiFocusBox(Modifier.weight(1f).fillMaxHeight(), shape = RoundedCornerShape(22.dp), scale = 1f, glow = true, onClick = { onOpen(next) }) { _ ->
-                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (backdrop != null && backOk) {
+                    AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(), onError = { backOk = false })
+                }
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60D0D0D), Color(0x990D0D0D), Color(0x1A0D0D0D)))))
+                MuiFocusBox(Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), scale = 1f, glow = true, onClick = { onOpen(next) }) { _ ->
+                    Row(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                         UfcPoster(art, next, Modifier.fillMaxHeight().aspectRatio(2f / 3f))
-                        Spacer(Modifier.width(18.dp))
+                        Spacer(Modifier.width(24.dp))
                         Column(Modifier.weight(1f)) {
                             val whenText = dayFmt.format(Date(next.startMs)).uppercase() + (if (hasRealTime(next)) " " + formatClock(next.startMs, use24h) else "")
-                            MuiText("NEXT EVENT · $whenText", size = 14, weight = FontWeight.Bold, color = Color(0xFFE6E8EC))
-                            MuiText(next.title, size = 30, weight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                            MuiText("NEXT EVENT · $whenText", size = 15, weight = FontWeight.Bold, color = Color(0xFFE6E8EC))
+                            MuiText(next.title, size = 36, weight = FontWeight.ExtraBold, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
                             val sub = listOfNotNull(next.subtitle, next.note).filter { it.isNotBlank() }.joinToString(" · ")
-                            if (sub.isNotEmpty()) MuiText(sub, size = 16, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                            if (sub.isNotEmpty()) MuiText(sub, size = 17, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                            Spacer(Modifier.height(14.dp))
+                            MuiPill("Watch", true, vector = Icons.Filled.PlayArrow, onClick = {
+                                if (watchable != null) onWatch(next, watchable) else onOpen(next)
+                            })
                         }
                     }
-                }
-                Box(Modifier.padding(horizontal = 24.dp)) {
-                    MuiPill("Watch", true, vector = Icons.Filled.PlayArrow, onClick = {
-                        if (watchable != null) onWatch(next, watchable) else onOpen(next)
-                    })
                 }
             }
         }
         if (trailers.isNotEmpty()) {
-            item(key = "trailers-title") { MuiText("Trailers and highlights", size = 22, weight = FontWeight.ExtraBold) }
+            item(key = "trailers-title") { MuiText("Trailers and highlights", size = 24, weight = FontWeight.Bold) }
             item(key = "trailers") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
                     items(trailers, key = { it.id }) { ev ->
@@ -159,7 +169,7 @@ internal fun MuiUfcPage(
                         val image = art?.thumb ?: art?.fanart ?: art?.banner ?: art?.poster
                         Column(Modifier.width(218.dp)) {
                             MuiFocusBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(16.dp), scale = 1f, glow = true, onClick = {
-                                val url = art?.video
+                                val url: String? = trailerUrl(ev, art)
                                 if (url != null) {
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                         .onFailure { LiveTvNotice.show("No app on this TV can open the trailer") }
@@ -181,7 +191,7 @@ internal fun MuiUfcPage(
                 }
             }
         }
-        item(key = "events-title") { MuiText("Events", size = 22, weight = FontWeight.ExtraBold) }
+        item(key = "events-title") { MuiText("Events", size = 24, weight = FontWeight.Bold) }
         item(key = "events") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
                 items(shown, key = { it.id }) { ev ->

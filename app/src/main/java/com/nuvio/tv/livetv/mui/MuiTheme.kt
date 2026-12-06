@@ -177,6 +177,9 @@ internal object MuiMarks {
     /** A badge that is a coloured shape of its own (a disc, a rounded square): shown as it is, in colour. */
     private val FILLED: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ALPHA_8)
     private val cache = android.util.LruCache<String, Bitmap>(120)
+    /** A filled badge cut to its visible edges, so it can be centred and filled into a circle (Bundesliga). */
+    private val crops = android.util.LruCache<String, Bitmap>(40)
+    fun crop(url: String): Bitmap? = crops.get(url)
 
     /** The design shows the whole logo in white, its name written under the emblem included. */
     private const val KEEP_WORDMARK = true
@@ -227,7 +230,17 @@ internal object MuiMarks {
             }
             if (opaque >= px.size * 55 / 100) {
                 val luma = (0.299 * sr + 0.587 * sg + 0.114 * sb) / opaque
-                if (luma < 205.0) return FILLED
+                if (luma < 205.0) {
+                    // Cut the badge to its visible edges (nothing transparent around it) so it sits centred.
+                    var bx0 = w; var bx1 = -1; var by0 = h; var by1 = -1
+                    for (y in 0 until h) for (x in 0 until w) if (((px[y * w + x] ushr 24) and 0xFF) >= 24) {
+                        if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y
+                    }
+                    if (bx1 - bx0 >= 8 && by1 - by0 >= 8) {
+                        runCatching { Bitmap.createBitmap(bmp, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1) }.getOrNull()?.let { crops.put(url, it) }
+                    }
+                    return FILLED
+                }
             }
         }
 
@@ -311,6 +324,9 @@ internal object MuiMarks {
             keptInk += areas[i]
         }
         if (!KEEP_WORDMARK && !markIsUsable(outside, keptInk, cw.toLong() * ch)) return REJECT
+        // Whatever the wordmark setting, a silhouette that is a near-solid rectangle is a white block, never a logo
+        // (Serie A): the real logo is shown in its own colours instead.
+        if (keptInk.toDouble() / (cw.toLong() * ch) > 0.86) return REJECT
         // 4. White pixels with the ink as their alpha, cropped to the symbol with a pixel of air around it.
         val out = IntArray(cw * ch)
         for (y in 0 until ch) for (x in 0 until cw) {
@@ -357,6 +373,8 @@ internal fun MuiLeagueMark(
     fallbackText: String? = null,
     /** The size a badge-shaped logo (see [MuiMarks.isFilled]) is shown at: it is the whole badge, not a symbol in it. */
     fullSize: Dp = size,
+    /** The mark sits in a round badge: a filled badge logo is centred and fills about 98% of the circle. */
+    circle: Boolean = false,
 ) {
     if (symbolOnly) {
         var tried by remember(url) { mutableStateOf(MuiMarks.peek(url) != null) }
@@ -373,6 +391,13 @@ internal fun MuiLeagueMark(
                 modifier = modifier.size(size),
             )
             // A badge of its own (a coloured disc or square): the real logo, in colour, at the badge's full size.
+            MuiMarks.isFilled(b) && circle -> {
+                val crop = MuiMarks.crop(url)
+                androidx.compose.foundation.layout.Box(modifier.size(fullSize * 0.98f).clip(androidx.compose.foundation.shape.CircleShape), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    if (crop != null) androidx.compose.foundation.Image(crop.asImageBitmap(), null, contentScale = ContentScale.Fit, alignment = androidx.compose.ui.Alignment.Center, modifier = Modifier.fillMaxSize())
+                    else SportsLogoImage(url, fullSize, null, Modifier.fillMaxSize())
+                }
+            }
             MuiMarks.isFilled(b) -> androidx.compose.foundation.layout.Box(
                 modifier.size(fullSize).clip(androidx.compose.foundation.shape.RoundedCornerShape(fullSize * 0.22f)),
             ) { SportsLogoImage(url, fullSize, null, Modifier.fillMaxSize()) }
@@ -508,11 +533,52 @@ internal fun cardMiddle(a: Color, b: Color, k: Float = 0.5f): Color = Color(
     red = (a.red + b.red) / 2f * k, green = (a.green + b.green) / 2f * k, blue = (a.blue + b.blue) / 2f * k, alpha = 1f,
 )
 
-/** The match card: `linear-gradient(135deg, A 0%, M 50%, B 100%)`, bright corners and a dark middle, nothing laid over it. */
+/**
+ * The match card: `linear-gradient(135deg, A 0%, M 50%, B 100%)` (the spec; unchanged shape), with the colour handling
+ * of the MatchBackdrop system on top so the two sides blend smoothly and neither is washed out:
+ *  - two sides of the same colour family: B travels about 26 degrees round the wheel, so the card has two colours;
+ *  - the brighter side is eased, so a yellow team does not swamp a navy one;
+ *  - the middle goes along the SHORT hue arc and is dark (never an RGB blend, which passes through grey), and a
+ *    red/green middle stays neutral instead of olive;
+ *  - two extra stops (25% and 75%) ease each corner into the middle, so there is no hard edge at the transition.
+ */
 internal fun Modifier.matchGradient(a: Color, b: Color): Modifier {
-    val va = vivid(a)
-    val vb = vivid(b)
-    return angleGradient(listOf(va, cardMiddle(va, vb), vb), 135f, listOf(0f, 0.5f, 1f))
+    var va = vivid(a)
+    var vb = vivid(b)
+    val ha = FloatArray(3).also { android.graphics.Color.colorToHSV(va.toArgb(), it) }
+    val hb = FloatArray(3).also { android.graphics.Color.colorToHSV(vb.toArgb(), it) }
+    val coloured = ha[1] > 0.15f && hb[1] > 0.15f
+    // 1. Same family on both sides: keep A, move B away.
+    if (coloured) {
+        val gap = kotlin.math.abs(ha[0] - hb[0]).let { minOf(it, 360f - it) }
+        if (gap < 35f) {
+            val lean = if (ha[0] < 200f || ha[0] >= 330f) 1f else -1f
+            hb[0] = ((ha[0] + lean * 26f) % 360f + 360f) % 360f
+            hb[2] = (hb[2] + 0.04f).coerceIn(0.62f, 0.92f)
+            vb = Color(android.graphics.Color.HSVToColor(hb))
+        }
+    }
+    // 2. Balance: ease the brighter side (relative luminance) so neither washes the other out.
+    fun luma(c: Color) = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+    val ya = luma(va); val yb = luma(vb)
+    fun ease(c: Color, own: Float, other: Float): Color =
+        if (own <= 1.6f * other || own <= 0f) c else androidx.compose.ui.graphics.lerp(Color.Black, c, (1.6f * other / own).coerceIn(0.80f, 1f))
+    va = ease(va, ya, yb)
+    vb = ease(vb, yb, ya)
+    // 3. The dark middle along the short hue arc.
+    android.graphics.Color.colorToHSV(va.toArgb(), ha)
+    android.graphics.Color.colorToHSV(vb.toArgb(), hb)
+    val mid = if (coloured) {
+        val d = ((hb[0] - ha[0] + 540f) % 360f) - 180f
+        val hm = (ha[0] + d / 2f + 360f) % 360f
+        val mud = hm in 40f..110f
+        val sat = if (mud) 0.22f else minOf(0.62f, (ha[1] + hb[1]) / 2f)
+        val v = (((ha[2] + hb[2]) / 2f) * 0.36f).coerceIn(0.18f, 0.34f)
+        Color(android.graphics.Color.HSVToColor(floatArrayOf(hm, sat, v)))
+    } else cardMiddle(va, vb)
+    val q1 = androidx.compose.ui.graphics.lerp(va, mid, 0.62f)
+    val q3 = androidx.compose.ui.graphics.lerp(mid, vb, 0.38f)
+    return angleGradient(listOf(va, q1, mid, q3, vb), 135f, listOf(0f, 0.25f, 0.5f, 0.75f, 1f))
 }
 
 /** League circle colours from the design render (start at the top left, end at the bottom right), by league id. */

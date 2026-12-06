@@ -230,14 +230,14 @@ internal fun EventMark(ev: SportsEvent, league: League?, size: Dp) {
     LeagueMark(league, size)
 }
 
-/** A team's logo as it is (no disc), on a faint light spot so dark logos still show; its short name when there's no logo. */
+/** A team's logo as it is (no disc, no glow), over a very subtle dark centred shadow for depth; its short name when there's no logo. */
 @Composable
 internal fun TeamLogo(team: TeamInfo?, size: Dp) {
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         if (team?.logo != null) {
             Box(
                 Modifier.size(size * 0.86f)
-                    .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)), CircleShape)
+                    .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0f))), CircleShape)
             )
             SportsLogoImage(team.logo, size, null)
         } else {

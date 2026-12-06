@@ -107,6 +107,8 @@ internal class MuiItem(
     /** A heading inside the list: plain text, never focused. */
     val header: Boolean = false,
     val icon: ImageVector? = null,
+    /** A round country flag (assets/flags file name) shown to the left of the label; "" = a globe. */
+    val flag: String? = null,
     val onClick: () -> Unit = {},
 )
 
@@ -177,7 +179,10 @@ internal fun MuiMenu(
                                 .padding(start = if (it.icon != null) 12.dp else 18.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (it.icon != null) {
+                            if (it.flag != null) {
+                                if (it.flag.isEmpty()) MuiGlobe(24.dp) else MuiFlag(it.flag, 24.dp)
+                                Spacer(Modifier.width(10.dp))
+                            } else if (it.icon != null) {
                                 Icon(it.icon, null, tint = Mui.accent, modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(10.dp))
                             }
@@ -197,7 +202,10 @@ internal fun MuiMenu(
                                 .padding(horizontal = 18.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (it.logo != null) {
+                            if (it.flag != null) {
+                                if (it.flag.isEmpty()) MuiGlobe(30.dp) else MuiFlag(it.flag, 30.dp)
+                                Spacer(Modifier.width(14.dp))
+                            } else if (it.logo != null) {
                                 MuiLogo(it.logo, 38.dp, name = it.label)
                                 Spacer(Modifier.width(14.dp))
                             } else if (it.icon != null) {

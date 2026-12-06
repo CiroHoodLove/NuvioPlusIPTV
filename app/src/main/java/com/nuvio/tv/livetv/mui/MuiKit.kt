@@ -49,6 +49,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -408,6 +410,8 @@ internal fun MuiFocusBox(
     val focusChange by rememberUpdatedState(onFocusChange)
     Box(
         modifier = modifier
+            // The focused item is raised above its neighbours, so a neighbour never paints over its ring.
+            .zIndex(if (focused) 1f else 0f)
             .graphicsLayer { scaleX = s; scaleY = s }
             .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
             .onFocusChanged {
@@ -428,10 +432,21 @@ internal fun MuiFocusBox(
                         drawOutline(outline, ringColor.copy(alpha = 0.075f * (5 - i)), style = Stroke(2.5.dp.toPx() + i * 5.dp.toPx()))
                     }
                 }
+            }
+            .drawWithContent {
+                drawContent()
+                // The ring is drawn over the content, inside the box, clear of the growth of the focus scale, so the
+                // row that holds the item (which clips at its bounds) and the neighbours can never cut it off.
                 if (focused && ring) {
                     val w = 2.5.dp.toPx()
-                    val outline = shape.createOutline(size, layoutDirection, this)
-                    drawOutline(outline, ringColor, style = Stroke(w))
+                    val room = if (glow) 0f else ((scale - 1f).coerceAtLeast(0f) / 2f) * size.height + 0.75.dp.toPx()
+                    val inset = room + w / 2f
+                    val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset), layoutDirection, this)
+                    if (glow) {
+                        drawOutline(shape.createOutline(size, layoutDirection, this), ringColor, style = Stroke(w))
+                    } else {
+                        translate(inset, inset) { drawOutline(outline, ringColor, style = Stroke(w)) }
+                    }
                 }
             }
             .onKeyEvent { e ->
