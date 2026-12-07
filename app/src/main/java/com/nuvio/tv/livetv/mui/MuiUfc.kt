@@ -2,6 +2,10 @@ package com.nuvio.tv.livetv.mui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +68,12 @@ import java.util.Locale
 internal const val UFC_LEAGUE_ID = "mma/ufc"
 
 /** Short name for a poster tile: "UFC 325: Volkanovski vs. Lopes 2" -> "UFC 325". */
+private fun sameDay(a: Long, b: Long): Boolean {
+    val x = java.util.Calendar.getInstance().apply { timeInMillis = a }
+    val y = java.util.Calendar.getInstance().apply { timeInMillis = b }
+    return x.get(java.util.Calendar.YEAR) == y.get(java.util.Calendar.YEAR) && x.get(java.util.Calendar.DAY_OF_YEAR) == y.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
 private fun shortName(title: String): String = title.substringBefore(":").trim().ifEmpty { title }
 
 private fun hasRealTime(ev: SportsEvent): Boolean {
@@ -79,11 +89,23 @@ private fun rememberArts(list: List<SportsEvent>): Map<String, EventArt> {
     val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
     val key = list.joinToString(",") { it.id }
     val arts by produceState(emptyMap<String, EventArt>(), key) {
+        // What is cached shows at once; the rest is looked up three at a time (the list is already nearest-first), so a
+        // page of fourteen events no longer waits for them one after the other.
         var got = HashMap<String, EventArt>()
-        for (ev in list) {
-            if (!SportsPosters.wants(ev, league)) continue
-            val art = SportsPosters.peek(ev) ?: SportsPosters.artFor(ctx, ev, league)
-            if (art != null) { got = HashMap(got).also { it[ev.id] = art }; value = got }
+        val wanted = list.filter { SportsPosters.wants(it, league) }
+        for (ev in wanted) SportsPosters.peek(ev)?.let { got[ev.id] = it }
+        if (got.isNotEmpty()) value = HashMap(got)
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        kotlinx.coroutines.coroutineScope {
+            for (ev in wanted) {
+                if (got.containsKey(ev.id)) continue
+                launch {
+                    gate.withPermit {
+                        val art = SportsPosters.artFor(ctx, ev, league)
+                        if (art != null) synchronized(got) { got[ev.id] = art; value = HashMap(got) }
+                    }
+                }
+            }
         }
     }
     return arts
@@ -148,7 +170,7 @@ internal fun MuiUfcPage(
                         Column(Modifier.weight(1f)) {
                             val whenText = dayFmt.format(Date(next.startMs)).uppercase() + (if (hasRealTime(next)) " " + formatClock(next.startMs, use24h) else "")
                             MuiText("NEXT EVENT · $whenText", size = 15, weight = FontWeight.Bold, color = Color(0xFFE6E8EC))
-                            MuiText(next.title, size = 36, weight = FontWeight.ExtraBold, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
+                            MuiText(next.title, size = 36, strong = true, maxLines = 2, modifier = Modifier.padding(top = 4.dp))
                             val sub = listOfNotNull(next.subtitle, next.note).filter { it.isNotBlank() }.joinToString(" · ")
                             if (sub.isNotEmpty()) MuiText(sub, size = 17, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                             Spacer(Modifier.height(14.dp))
@@ -161,7 +183,7 @@ internal fun MuiUfcPage(
             }
         }
         if (trailers.isNotEmpty()) {
-            item(key = "trailers-title") { MuiText("Trailers and highlights", size = 24, weight = FontWeight.Bold) }
+            item(key = "trailers-title") { MuiText("Trailers and highlights", size = 24, strong = true) }
             item(key = "trailers") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
                     items(trailers, key = { it.id }) { ev ->
@@ -177,6 +199,9 @@ internal fun MuiUfcPage(
                             }) { _ ->
                                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Mui.Raised)) {
                                     if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    else Box(Modifier.fillMaxSize().angleGradient(listOf(vivid(base), cardMiddle(vivid(base), vivid(companion(base))), vivid(companion(base))), 135f, listOf(0f, 0.5f, 1f)), contentAlignment = Alignment.Center) {
+                                        MuiText(shortName(ev.title), size = 20, weight = FontWeight.Black, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 40.dp))
+                                    }
                                     Box(
                                         Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 8.dp, vertical = 2.dp),
                                     ) { MuiText("UFC", size = 12, weight = FontWeight.Black) }
@@ -191,15 +216,26 @@ internal fun MuiUfcPage(
                 }
             }
         }
-        item(key = "events-title") { MuiText("Events", size = 24, weight = FontWeight.Bold) }
+        item(key = "events-title") { MuiText("Events", size = 24, strong = true) }
         item(key = "events") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(start = 6.dp, end = 48.dp, top = 6.dp, bottom = 6.dp)) {
                 items(shown, key = { it.id }) { ev ->
-                    Column(Modifier.width(112.dp)) {
+                    // Today's event, or else the next one within a week, stands out (accent frame and a TODAY / NEXT tag);
+                    // events that are over say Replay, so they are never mistaken for what is coming.
+                    val featured = next != null && ev.id == next.id && (sameDay(ev.startMs, now) || ev.startMs - now < 7 * 24 * 3_600_000L)
+                    val over = ev.state == GameState.POST
+                    Column(Modifier.width(if (featured) 132.dp else 112.dp)) {
                         MuiFocusBox(Modifier.fillMaxWidth().aspectRatio(2f / 3f), shape = RoundedCornerShape(14.dp), scale = 1f, glow = true, onClick = { onOpen(ev) }) { _ ->
-                            UfcPoster(arts[ev.id], ev, Modifier.fillMaxSize())
+                            Box(Modifier.fillMaxSize()) {
+                                UfcPoster(arts[ev.id], ev, Modifier.fillMaxSize().alpha(if (over) 0.78f else 1f))
+                                if (featured) Box(Modifier.fillMaxSize().border(3.dp, Mui.accent, RoundedCornerShape(14.dp)))
+                                val tag = when { featured && sameDay(ev.startMs, now) -> "TODAY"; featured -> "NEXT"; over -> "REPLAY"; else -> null }
+                                if (tag != null) Box(Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(6.dp)).background(if (featured) Mui.accent else Color(0xB3000000)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                    MuiText(tag, size = 11, weight = FontWeight.Black)
+                                }
+                            }
                         }
-                        MuiText(shortName(ev.title), size = 16, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
+                        MuiText(shortName(ev.title), size = 16, strong = featured, maxLines = 1, modifier = Modifier.padding(top = 8.dp))
                         MuiText(dateFmt.format(Date(ev.startMs)), size = 13, color = Mui.Dim, maxLines = 1)
                     }
                 }
@@ -270,7 +306,7 @@ internal fun MuiUfcEventPage(
                             MuiText(dateFmt.format(Date(ev.startMs)) + (if (hasRealTime(ev)) " · " + formatClock(ev.startMs, use24h) else ""), size = 15, weight = FontWeight.SemiBold, color = Mui.Dim)
                         }
                     }
-                    MuiText(ev.title, size = 34, weight = FontWeight.ExtraBold, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
+                    MuiText(ev.title, size = 34, strong = true, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
                     MuiText(about, size = 17, color = Mui.Dim, maxLines = 4, modifier = Modifier.padding(top = 6.dp))
                 }
             }
@@ -292,13 +328,13 @@ internal fun MuiUfcEventPage(
                 }
             }
             if (ev.state != GameState.POST) {
-                item { MuiText("Where to watch", size = 22, weight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp)) }
+                item { MuiText("Where to watch", size = 22, strong = true, modifier = Modifier.padding(top = 8.dp)) }
                 if (channels.isEmpty()) item { MuiText("None of your channels show this yet.", size = 17, color = Mui.Dim) }
                 items(channels.take(12)) { m ->
                     ChannelPlayRow(m, null, Mui.Dim, null) { onWatch(m) }
                 }
             } else {
-                item { MuiText("Replays and highlights", size = 22, weight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 8.dp)) }
+                item { MuiText("Replays and highlights", size = 22, strong = true, modifier = Modifier.padding(top = 8.dp)) }
                 if (replays.isEmpty()) item { MuiText("Looking for videos…", size = 17, color = Mui.Dim) }
                 items(replays.take(14)) { m ->
                     ChannelPlayRow(m, null, Mui.Dim, null) { onWatchHighlight(m) }

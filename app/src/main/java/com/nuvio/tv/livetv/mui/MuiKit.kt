@@ -50,7 +50,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -326,13 +325,16 @@ internal fun MuiText(
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
     align: androidx.compose.ui.text.style.TextAlign? = null,
+    /** Real bold. Off for everything except the selected pill, section headings and match titles. [weight] is kept for callers and does not change the look. */
+    strong: Boolean = false,
 ) {
     Text(
         text = text,
         modifier = modifier,
         color = color,
         fontSize = size.sp,
-        fontWeight = weight,
+        fontFamily = if (strong) com.nuvio.tv.ui.theme.MuiStrongFamily else null,
+        fontWeight = if (strong) FontWeight.Bold else FontWeight.Normal,
         maxLines = maxLines,
         textAlign = align,
         overflow = TextOverflow.Ellipsis,
@@ -375,6 +377,19 @@ private class PressState {
     var job: Job? = null
 }
 
+private fun growRound(r: androidx.compose.ui.geometry.RoundRect, by: Float): androidx.compose.ui.geometry.RoundRect {
+    fun g(c: androidx.compose.ui.geometry.CornerRadius) = androidx.compose.ui.geometry.CornerRadius(c.x + by, c.y + by)
+    return androidx.compose.ui.geometry.RoundRect(r.left - by, r.top - by, r.right + by, r.bottom + by, g(r.topLeftCornerRadius), g(r.topRightCornerRadius), g(r.bottomRightCornerRadius), g(r.bottomLeftCornerRadius))
+}
+
+/** The box's own outline pushed outwards by [by] px, corner radii growing with it so the curves stay concentric. */
+private fun outsideOutline(shape: Shape, size: Size, dir: androidx.compose.ui.unit.LayoutDirection, d: androidx.compose.ui.unit.Density, by: Float): androidx.compose.ui.graphics.Outline =
+    when (val o = shape.createOutline(size, dir, d)) {
+        is androidx.compose.ui.graphics.Outline.Rounded -> androidx.compose.ui.graphics.Outline.Rounded(growRound(o.roundRect, by))
+        is androidx.compose.ui.graphics.Outline.Rectangle -> androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(o.rect.inflate(by), androidx.compose.ui.geometry.CornerRadius(by)))
+        else -> o
+    }
+
 /**
  * One focusable thing: draws a focus ring, grows a little when focused (Motion "smooth"), and
  * gives OK a short press ([onClick]) and a long press ([onLong]). The click fires when OK is
@@ -399,7 +414,6 @@ internal fun MuiFocusBox(
     val view = androidx.compose.ui.platform.LocalView.current
     // The fill and the cursor bar are drawn from the same state in the same frame, so they can never disagree.
     val fillAlpha = if (focused) 1f else 0f
-    val ringColor = Mui.accent
     val grow = ModernPrefs.scaleOn && scale != 1f
     val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(80, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "muiFocus")
     val scope = rememberCoroutineScope()
@@ -426,27 +440,22 @@ internal fun MuiFocusBox(
                     drawOutline(shape.createOutline(size, layoutDirection, this), fill, alpha = fillAlpha)
                 }
                 if (focused && glow) {
-                    // Four soft rings, fading outwards: a glow that costs four strokes, only on the focused card.
-                    val outline = shape.createOutline(size, layoutDirection, this)
-                    for (i in 4 downTo 1) {
-                        drawOutline(outline, ringColor.copy(alpha = 0.075f * (5 - i)), style = Stroke(2.5.dp.toPx() + i * 5.dp.toPx()))
+                    // A soft white glow just outside the crisp stroke: concentric rings (same corner radius, growing),
+                    // fading outwards. Only on the focused card.
+                    val w = 3.dp.toPx()
+                    for (i in 1..6) {
+                        drawOutline(outsideOutline(shape, size, layoutDirection, this, w + i * 2.6.dp.toPx()), Color.White.copy(alpha = 0.115f * (1f - (i - 1) / 6f)), style = Stroke(2.8.dp.toPx()))
                     }
                 }
             }
             .drawWithContent {
                 drawContent()
-                // The ring is drawn over the content, inside the box, clear of the growth of the focus scale, so the
-                // row that holds the item (which clips at its bounds) and the neighbours can never cut it off.
+                // The ring sits ON the outside edge of the box: its inner edge is the box edge and its corners are
+                // concentric with the box's own (never inset into the pill, never a different radius). Always white,
+                // so it also shows on a selected (red) pill. Raised above neighbours by the zIndex above.
                 if (focused && ring) {
-                    val w = 2.5.dp.toPx()
-                    val room = if (glow) 0f else ((scale - 1f).coerceAtLeast(0f) / 2f) * size.height + 0.75.dp.toPx()
-                    val inset = room + w / 2f
-                    val outline = shape.createOutline(androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset), layoutDirection, this)
-                    if (glow) {
-                        drawOutline(shape.createOutline(size, layoutDirection, this), ringColor, style = Stroke(w))
-                    } else {
-                        translate(inset, inset) { drawOutline(outline, ringColor, style = Stroke(w)) }
-                    }
+                    val w = if (glow) 3.dp.toPx() else 2.5.dp.toPx()
+                    drawOutline(outsideOutline(shape, size, layoutDirection, this, w / 2f), Color.White, style = Stroke(w))
                 }
             }
             .onKeyEvent { e ->
@@ -525,7 +534,7 @@ internal fun MuiPill(
                 MuiText(icon, size = 15)
                 Spacer(Modifier.size(10.dp))
             }
-            MuiText(text, size = 17, weight = if (selected) FontWeight.Bold else FontWeight.SemiBold, color = fg)
+            MuiText(text, size = 17, strong = selected, color = fg)
         }
     }
 }

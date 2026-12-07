@@ -47,6 +47,9 @@ internal object SportsPosters {
     private val apiKey: String
         get() = userKey.ifEmpty { BuildConfig.THESPORTSDB_API_KEY.trim().ifEmpty { DEMO_KEY } }
 
+    /** The same key, for the logo lookups (see [SportsLogoResolver]). */
+    fun apiKeyForLogos(): String = apiKey
+
     /** Called when Sports settings change. A different key starts the lookups afresh. */
     fun setUserKey(key: String) {
         val k = key.trim()

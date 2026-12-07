@@ -227,9 +227,12 @@ internal fun MuiPlayer(
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> vm.playback.togglePause()
                     else -> if (!repeat) { // OK
                         when {
+                            // A bar button picked with Left / Right: OK runs it.
                             barVisible && option >= 0 -> actions[option].run()
-                            barVisible -> barTick++ // OK never hides the bar (that is Back)
-                            System.currentTimeMillis() - enteredAt > 600L -> onExit(false)
+                            // Otherwise OK leaves full screen, also while the info bar is still showing (it need not hide
+                            // first). Only the first moments after entering are ignored, so one click of the remote
+                            // that bounces cannot enter and leave in the same breath.
+                            System.currentTimeMillis() - enteredAt > 300L -> onExit(false)
                         }
                     }
                 }

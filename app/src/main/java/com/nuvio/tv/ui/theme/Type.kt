@@ -1,9 +1,9 @@
 package com.nuvio.tv.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
@@ -14,22 +14,36 @@ import androidx.tv.material3.Typography
 import com.nuvio.tv.R
 import com.nuvio.tv.domain.model.AppFont
 
-// The fonts are variable files: each weight must ask the file for its own wght axis value, otherwise every weight
-// draws at the file's default (regular) and bold text never looks bold.
-@OptIn(ExperimentalTextApi::class)
-private fun variableFamily(res: Int): FontFamily = FontFamily(
-    listOf(
-        FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
-    ).map { w ->
-        Font(res, w, variationSettings = FontVariation.Settings(w, FontStyle.Normal))
-    }
+val DMSansFamily = FontFamily(
+    Font(R.font.dm_sans_variable, FontWeight.Normal),
+    Font(R.font.dm_sans_variable, FontWeight.Medium),
+    Font(R.font.dm_sans_variable, FontWeight.SemiBold),
+    Font(R.font.dm_sans_variable, FontWeight.Bold)
 )
 
-val DMSansFamily = variableFamily(R.font.dm_sans_variable)
+val InterFamily = FontFamily(
+    Font(R.font.inter_variable, FontWeight.Normal),
+    Font(R.font.inter_variable, FontWeight.Medium),
+    Font(R.font.inter_variable, FontWeight.SemiBold),
+    Font(R.font.inter_variable, FontWeight.Bold)
+)
 
-val InterFamily = variableFamily(R.font.inter_variable)
+val OpenSansFamily = FontFamily(
+    Font(R.font.opensans_variable, FontWeight.Normal),
+    Font(R.font.opensans_variable, FontWeight.Medium),
+    Font(R.font.opensans_variable, FontWeight.SemiBold),
+    Font(R.font.opensans_variable, FontWeight.Bold)
+)
 
-val OpenSansFamily = variableFamily(R.font.opensans_variable)
+/**
+ * The ONE place that draws a real bold. The app's families above keep their original look (every weight draws at the
+ * file's regular value, as before). This family asks the variable file for its own bold axis value, and only
+ * MuiText(strong = true) uses it: the selected pill, section headings and match titles. Nothing else turns bold.
+ */
+@OptIn(ExperimentalTextApi::class)
+val MuiStrongFamily = FontFamily(
+    Font(R.font.dm_sans_variable, FontWeight.Bold, variationSettings = FontVariation.Settings(FontWeight.Bold, FontStyle.Normal)),
+)
 
 fun getFontFamily(appFont: AppFont): FontFamily = when (appFont) {
     AppFont.INTER -> InterFamily

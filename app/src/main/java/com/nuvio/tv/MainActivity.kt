@@ -1039,6 +1039,27 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
                     // The player and home are routes inside this activity, so leaving the
                     // player or returning home never reaches onResume. Ask for the same
                     // throttled watch state pull a foreground return gets.
+                    // Back from Settings returns to the page the user came from (Live TV, Sports...), not Home.
+                    androidx.compose.runtime.SideEffect {
+                        com.nuvio.tv.livetv.nav.SettingsReturn.go = { to ->
+                            navController.navigate(to) {
+                                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    }
+                    LaunchedEffect(navController) {
+                        var before: String? = null
+                        navController.currentBackStackEntryFlow.collect { entry ->
+                            val r = entry.destination.route
+                            if (r == Screen.Settings.route) {
+                                if (before != null && before != Screen.Settings.route) com.nuvio.tv.livetv.nav.SettingsReturn.target = before
+                            } else {
+                                before = r
+                            }
+                        }
+                    }
                     LaunchedEffect(navController) {
                         var previousRoute: String? = null
                         navController.currentBackStackEntryFlow.collect { entry ->
@@ -1811,9 +1832,15 @@ private fun LegacySidebarScaffold(
     var legacyDrawerInteractionVersion by remember { mutableStateOf(0) }
 
 
-    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed) {
+    val settingsBackTo = com.nuvio.tv.livetv.nav.SettingsReturn.target
+    val settingsReturns = currentRoute == Screen.Settings.route && settingsBackTo != null && settingsBackTo != Screen.Home.route
+    BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Closed && !settingsReturns) {
         pendingSidebarFocusRequest = true
         drawerState.setValue(DrawerValue.Open)
+    }
+    // Back from Settings goes back to where the user was (Live TV, Sports...), not to Home.
+    BackHandler(enabled = settingsReturns && drawerState.currentValue == DrawerValue.Closed) {
+        com.nuvio.tv.livetv.nav.SettingsReturn.go?.invoke(settingsBackTo!!)
     }
 
     BackHandler(enabled = currentRoute in rootRoutes && drawerState.currentValue == DrawerValue.Open) {

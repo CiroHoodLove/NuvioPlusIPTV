@@ -186,6 +186,24 @@ fun SportsSettingsContent(
                             onClick = { dialog = "scoreDelay" }
                         )
                     }
+                    if (com.nuvio.tv.livetv.ui.ModernLook.on) {
+                        val designs = listOf("gradient" to "Gradient", "blend" to "Gradient 2", "split" to "Split", "ghost" to "Split Ghost", "studio" to "Studio")
+                        SettingsActionRow(
+                            title = "Match Card Design",
+                            subtitle = "The look of the game cards on the Sports page. Gradient is the default",
+                            value = designs.firstOrNull { it.first == s.cardDesign }?.second ?: "Gradient",
+                            leadingIcon = Icons.Default.Tune,
+                            onClick = { update { it.copy(cardDesign = designs[(designs.indexOfFirst { d -> d.first == it.cardDesign } + 1).mod(designs.size)].first) } }
+                        )
+                        val providers = listOf("auto" to "Automatic", "tsdb" to "TheSportsDB", "footballlogos" to "football-logos", "sdv" to "SportsDataverse", "espn" to "ESPN")
+                        SettingsActionRow(
+                            title = "Logo Source",
+                            subtitle = "Which source is tried first for team logos. The others stay on as fallbacks, so a missing logo is looked for everywhere. Automatic: TheSportsDB, football-logos, SportsDataverse, then ESPN",
+                            value = providers.firstOrNull { it.first == s.logoProvider }?.second ?: "Automatic",
+                            leadingIcon = Icons.Default.Public,
+                            onClick = { update { it.copy(logoProvider = providers[(providers.indexOfFirst { d -> d.first == it.logoProvider } + 1).mod(providers.size)].first) } }
+                        )
+                    }
                     if (com.nuvio.tv.livetv.ui.ModernLook.on) SettingsActionRow(
                         title = "Artwork API Key (TheSportsDB)",
                         subtitle = "Posters for UFC, tennis and other events come from TheSportsDB. Paste your own free key from thesportsdb.com. Empty: this build's key, or the shared demo key (slow, shared by everyone)",

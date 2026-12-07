@@ -634,6 +634,11 @@ internal object MuiLogoColors {
     private val cache = android.util.LruCache<String, Int>(600)
     private const val NONE = 0
 
+
+    private val lumCache = android.util.LruCache<String, Float>(600)
+
+    /** True for a mostly dark crest (average luminance under 0.26); false until the crest's colour has been measured. */
+    fun isDark(url: String): Boolean = (lumCache.get(url) ?: 1f) < 0.26f
     fun peek(url: String): Color? = cache.get(url)?.let { if (it == NONE) null else Color(it) }
 
     suspend fun dominant(url: String): Color? {
@@ -687,6 +692,7 @@ internal object MuiLogoColors {
             sb[bin] += b * wt
             vivid += wt
         }
+        lumCache.put(url, if (opaque > 0) lumSum / opaque else 1f)
         if (opaque == 0) return null
         var best = 0
         for (i in 1 until 12) if (weight[i] > weight[best]) best = i

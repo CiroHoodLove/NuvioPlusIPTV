@@ -141,7 +141,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.countrySection(
                 if (b.origin.label.isNotEmpty()) {
                     LeagueRowFlag(b.origin, 26.dp)
                     Spacer(Modifier.width(12.dp))
-                    MuiText(b.origin.label, size = 20, weight = FontWeight.Bold)
+                    MuiText(b.origin.label, size = 20, strong = true)
                 }
             }
         }
@@ -155,7 +155,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.countrySection(
 @Composable
 private fun Heading(text: String, hint: String? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        MuiText(text, size = 24, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+        MuiText(text, size = 24, strong = true, modifier = Modifier.weight(1f, fill = false))
         if (hint != null) {
             Spacer(Modifier.weight(1f))
             MuiText(hint, size = 16, color = Mui.Dim)
@@ -180,7 +180,7 @@ internal fun MuiLeagueList(
             val title = if (single) "All ${sport.label.lowercase()} leagues" else sport.label
             item(key = "s:${sport.name}") {
                 Row(Modifier.fillMaxWidth().padding(top = if (si == 0) 2.dp else 22.dp, bottom = 2.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MuiText(title, size = 28, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                    MuiText(title, size = 28, strong = true, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.weight(1f))
                     if (si == 0) MuiText("Hold OK on a league for its options", size = 16, color = Mui.Dim)
                 }
