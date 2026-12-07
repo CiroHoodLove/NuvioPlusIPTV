@@ -2942,6 +2942,9 @@ class SportsRepository @Inject constructor(
      * otherwise from ESPN or the nuvio-data file, with recent form and places moved since the
      * last round. Null when the league has no table (or it can't be had right now).
      */
+    private suspend fun tsdbTable(league: League, now: Long): Standings? =
+        runCatching { SportsTsdbTable.fetch(league)?.let { Standings.parseTsdb(league, it, now) } }.getOrNull()
+
     suspend fun standings(leagueId: String, force: Boolean = false): Standings? = withContext(Dispatchers.IO) {
         val league = SportsCatalog.league(leagueId) ?: return@withContext null
         val lock = tableLocks.getOrPut(leagueId) { kotlinx.coroutines.sync.Mutex() }
@@ -2958,12 +2961,16 @@ class SportsRepository @Inject constructor(
                 Log.w(TAG, "Table for $leagueId failed: ${describe(e)}")
                 // No connection: the last copy (it says how old it is on the page).
                 val old = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
+                // ESPN answered with an error (HTTP 400 for the leagues it has no table for) and there is no copy: TheSportsDB's table.
+                if (old == null) tsdbTable(league, now)?.let { st -> _standings.update { it + (leagueId to st) }; return@withContext st }
                 val at = old?.substringBefore('\n')?.toLongOrNull() ?: return@withContext _standings.value[leagueId]
                 return@withContext (parseTable(league, old!!.substringAfter('\n'), at) ?: _standings.value[leagueId])
                     ?.also { st -> _standings.update { it + (leagueId to st) } }
             }
             var table = parseTable(league, raw, now)
             if (table == null) {
+                // ESPN has no rows for this league: TheSportsDB's table, when it has one.
+                tsdbTable(league, now)?.let { st -> _standings.update { it + (leagueId to st) }; return@withContext st }
                 noTable[leagueId] = now
                 return@withContext null
             }

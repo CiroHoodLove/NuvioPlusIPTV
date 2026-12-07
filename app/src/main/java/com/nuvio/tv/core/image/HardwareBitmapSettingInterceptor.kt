@@ -10,7 +10,9 @@ class HardwareBitmapSettingInterceptor(
 ) : Interceptor {
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
-        if (!enabled() || chain.request.extras[Extras.Key.allowHardware] != null) return chain.proceed()
-        return chain.withRequest(chain.request.newBuilder().allowHardware(true).build()).proceed()
+        // A request that says for itself (blur and pixel reads use allowHardware(false)) is left alone. The loader's default is
+        // hardware bitmaps; the Settings switch turns them off for every other request.
+        if (enabled() || chain.request.extras[Extras.Key.allowHardware] != null) return chain.proceed()
+        return chain.withRequest(chain.request.newBuilder().allowHardware(false).build()).proceed()
     }
 }

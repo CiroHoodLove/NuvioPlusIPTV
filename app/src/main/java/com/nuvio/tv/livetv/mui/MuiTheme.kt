@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.mui
 
+import com.nuvio.tv.livetv.sports.SportsLeagueLogos
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.SoundEffectConstants
@@ -592,6 +593,8 @@ private val LEAGUE_CIRCLE: Map<String, Pair<Long, Long>> = mapOf(
 
 /** A league's circle: its colour at the top left, the same hue at about 77% of the brightness at the bottom right. */
 internal fun leagueCircleColors(l: League?): Pair<Color, Color> {
+    // The bundled league configuration (league-logos-final.json) is the primary source of every disc's two colours.
+    l?.id?.let { SportsLeagueLogos.cfg(it) }?.let { return Color(it.bg) to Color(it.bg2) }
     LEAGUE_CIRCLE[l?.id]?.let { return Color(it.first) to Color(it.second) }
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(officialLeagueColor(l).toArgb(), hsv)
@@ -606,7 +609,8 @@ internal fun leagueCircleColors(l: League?): Pair<Color, Color> {
 /** The league circle's fill: `linear-gradient(135deg, start, end)`. */
 internal fun Modifier.leagueCircleGradient(l: League?): Modifier {
     val (a, b) = leagueCircleColors(l)
-    return angleGradient(listOf(a, b), 135f)
+    // Configured leagues run 225 degrees, from the first colour at the top right to the second at the bottom left.
+    return angleGradient(listOf(a, b), if (l?.id?.let { SportsLeagueLogos.cfg(it) } != null) 225f else 135f)
 }
 
 /** Vivid card colours measured in the design render, by team name (matched as whole words). */

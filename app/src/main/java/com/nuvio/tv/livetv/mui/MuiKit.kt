@@ -408,12 +408,21 @@ internal fun MuiFocusBox(
     fill: Color? = null,
     /** A soft glow in the accent colour around the box while it is focused (cards). */
     glow: Boolean = false,
+    /**
+     * A dark gap between the box's edge and its focus ring, so a ring in the same colour as the box (a team card in the
+     * accent colour, the selected pill) never blends into it. Cards: 1 dp. The selected pill passes 2 dp. Null: 1 dp on
+     * a glow card, none otherwise.
+     */
+    ringGap: Dp? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
+    val gap = ringGap ?: if (glow) 1.dp else 0.dp
     var focused by remember { mutableStateOf(false) }
     val view = androidx.compose.ui.platform.LocalView.current
     // The fill and the cursor bar are drawn from the same state in the same frame, so they can never disagree.
     val fillAlpha = if (focused) 1f else 0f
+    // The focus ring, stroke and glow follow the accent colour of Settings > Appearance (read through Mui, like the pills).
+    val ringColor = Mui.accent
     val grow = ModernPrefs.scaleOn && scale != 1f
     val s by animateFloatAsState(if (focused && grow) scale else 1f, tween(80, easing = androidx.compose.animation.core.LinearOutSlowInEasing), label = "muiFocus")
     val scope = rememberCoroutineScope()
@@ -442,20 +451,22 @@ internal fun MuiFocusBox(
                 if (focused && glow) {
                     // A soft white glow just outside the crisp stroke: concentric rings (same corner radius, growing),
                     // fading outwards. Only on the focused card.
-                    val w = 3.dp.toPx()
+                    val w = 3.dp.toPx() + gap.toPx()
                     for (i in 1..6) {
-                        drawOutline(outsideOutline(shape, size, layoutDirection, this, w + i * 2.6.dp.toPx()), Color.White.copy(alpha = 0.115f * (1f - (i - 1) / 6f)), style = Stroke(2.8.dp.toPx()))
+                        drawOutline(outsideOutline(shape, size, layoutDirection, this, w + i * 2.6.dp.toPx()), ringColor.copy(alpha = 0.115f * (1f - (i - 1) / 6f)), style = Stroke(2.8.dp.toPx()))
                     }
                 }
             }
             .drawWithContent {
                 drawContent()
                 // The ring sits ON the outside edge of the box: its inner edge is the box edge and its corners are
-                // concentric with the box's own (never inset into the pill, never a different radius). Always white,
-                // so it also shows on a selected (red) pill. Raised above neighbours by the zIndex above.
+                // concentric with the box's own (never inset into the pill, never a different radius). In the accent colour. Raised above neighbours by the zIndex above.
                 if (focused && ring) {
-                    val w = if (glow) 3.dp.toPx() else 2.5.dp.toPx()
-                    drawOutline(outsideOutline(shape, size, layoutDirection, this, w / 2f), Color.White, style = Stroke(w))
+                    val w = if (glow) 2.5.dp.toPx() else 2.5.dp.toPx()
+                    val g = gap.toPx()
+                    // The dark gap first (#0D0D0D, the page colour), then the accent ring outside it.
+                    if (g > 0f) drawOutline(outsideOutline(shape, size, layoutDirection, this, g / 2f), Color(0xFF0D0D0D), style = Stroke(g))
+                    drawOutline(outsideOutline(shape, size, layoutDirection, this, g + w / 2f), ringColor, style = Stroke(w))
                 }
             }
             .onKeyEvent { e ->
@@ -520,6 +531,8 @@ internal fun MuiPill(
         onFocusChange = onFocusChange,
         onLong = onLong,
         onClick = onClick,
+        // On the selected (accent) pill a 2 dp dark gap keeps the accent focus ring from disappearing into the fill.
+        ringGap = if (selected) 2.dp else 0.dp,
     ) { focused ->
         val bg = if (selected) Mui.accent else off
         val fg = if (selected) Mui.onAccent else Mui.Text

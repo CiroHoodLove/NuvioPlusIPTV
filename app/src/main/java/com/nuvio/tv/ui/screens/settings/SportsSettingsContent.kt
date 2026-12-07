@@ -187,10 +187,10 @@ fun SportsSettingsContent(
                         )
                     }
                     if (com.nuvio.tv.livetv.ui.ModernLook.on) {
-                        val designs = listOf("gradient" to "Gradient", "blend" to "Gradient 2", "split" to "Split", "ghost" to "Split Ghost", "studio" to "Studio")
+                        val designs = listOf("gradient" to "Gradient", "split" to "Split", "ghost" to "Split Ghost", "studio" to "Studio")
                         SettingsActionRow(
                             title = "Match Card Design",
-                            subtitle = "The look of the game cards on the Sports page. Gradient is the default",
+                            subtitle = "The look of the game cards on the Sports page",
                             value = designs.firstOrNull { it.first == s.cardDesign }?.second ?: "Gradient",
                             leadingIcon = Icons.Default.Tune,
                             onClick = { update { it.copy(cardDesign = designs[(designs.indexOfFirst { d -> d.first == it.cardDesign } + 1).mod(designs.size)].first) } }

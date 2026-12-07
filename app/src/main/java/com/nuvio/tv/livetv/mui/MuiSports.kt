@@ -84,6 +84,7 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Star
 import com.nuvio.tv.livetv.sports.EventArt
 import com.nuvio.tv.livetv.sports.SportsFeeds
+import com.nuvio.tv.livetv.sports.SportsImages
 import com.nuvio.tv.livetv.sports.SportsLeagueLogos
 import com.nuvio.tv.livetv.sports.SportsLogoResolver
 import com.nuvio.tv.livetv.sports.SportsLookPrefs
@@ -108,6 +109,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -516,7 +518,7 @@ private fun sportVector(sp: Sport): ImageVector = when (sp) {
 @Composable
 private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, label: String = "") {
     val base = officialLeagueColor(league)
-    val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
+    val logo = rememberLeagueLogo(league)
     Box(
         Modifier.size(size).clip(CircleShape).let {
             if (icon != null || league == null) it.background(Color(0xFF2D2D2D)) else it.leagueCircleGradient(league)
@@ -526,7 +528,7 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
         when {
             icon != null -> Icon(icon, null, tint = Mui.accent, modifier = Modifier.size(size * 0.4f))
             logo != null && league != null && SportsLeagueLogos.showsOriginal(league.id) ->
-                OriginalLeagueLogo(logo, size, round = true, light = league.id in SportsLeagueLogos.NEEDS_LIGHT_DISC, fill = if (league.id == "soccer/ger.1") 0.84f else 0.72f)
+                ConfiguredLeagueLogo(logo, size, SportsLeagueLogos.makeWhite(league.id), fill = 0.62f)
             logo != null -> MuiLeagueMark(logo, size * 0.66f, fallbackText = league?.short, fullSize = size, circle = true)
             else -> {
                 val text = league?.short?.take(5) ?: label.take(3)
@@ -538,15 +540,21 @@ private fun LeagueDisc(league: League?, size: Dp, icon: ImageVector? = null, lab
 }
 
 /**
- * A league logo as it is: its own artwork and colours, fitted and centred, never tinted white and never cut out of its
- * background. Dark artwork (navy on transparent) sits on a light disc so it can be read on a dark card.
+ * A league logo as the bundled configuration says: its own artwork and colours, fitted and centred (never cut out of its
+ * background), or, when the file says makeWhite, pure white on the coloured disc. The disc itself (a white disc for dark
+ * artwork, or the two configured colours at 225 degrees) is drawn by leagueCircleGradient.
  */
 @Composable
-private fun OriginalLeagueLogo(url: String, boxSize: Dp, round: Boolean, light: Boolean, fill: Float) {
+private fun ConfiguredLeagueLogo(url: String, boxSize: Dp, makeWhite: Boolean, fill: Float) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val inner = boxSize * fill
+    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(SportsImages.secure(url)).size(256, 256).build() }
     Box(Modifier.size(boxSize), contentAlignment = Alignment.Center) {
-        if (light) Box(Modifier.size(boxSize * 0.9f).clip(if (round) CircleShape else RoundedCornerShape(boxSize * 0.3f)).background(Color.White))
-        val inner = boxSize * fill * (if (light) 0.78f else 1f)
-        SportsLogoImage(url, inner, null, Modifier.size(inner))
+        coil3.compose.AsyncImage(
+            model = request, contentDescription = null, contentScale = ContentScale.Fit,
+            colorFilter = if (makeWhite) androidx.compose.ui.graphics.ColorFilter.tint(Color.White, androidx.compose.ui.graphics.BlendMode.SrcIn) else null,
+            modifier = Modifier.size(inner),
+        )
     }
 }
 
@@ -589,6 +597,19 @@ private fun LeagueCircle(text: String, league: League?, selected: Boolean, onLon
  * the best one the logo providers have (see [SportsLogoResolver]: TheSportsDB, football-logos, SportsDataverse, ESPN,
  * the one picked in Sports settings first). When no provider has anything and the feed has none, the letters remain.
  */
+/** A league's logo: the feed's right away, then the best the provider chain has (see [LeagueLogoResolver]). */
+@Composable
+internal fun rememberLeagueLogo(league: League?): String? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    SportsLeagueLogos.install(ctx.applicationContext)
+    val feed = league?.let { SportsFeeds.leagueLogos[it.id] }
+    val gen = SportsLogoResolver.generation
+    val resolved by androidx.compose.runtime.produceState<String?>(null, league?.id, feed, gen) {
+        value = if (league == null) null else runCatching { com.nuvio.tv.livetv.sports.LeagueLogoResolver.resolve(ctx, league.id, league.name, feed) }.getOrNull()
+    }
+    return resolved ?: feed
+}
+
 @Composable
 internal fun rememberTeamLogoUrl(team: TeamInfo): String? {
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -597,7 +618,7 @@ internal fun rememberTeamLogoUrl(team: TeamInfo): String? {
     val resolved by androidx.compose.runtime.produceState<String?>(null, team.key, team.name, gen, choice) {
         value = runCatching { SportsLogoResolver.resolve(ctx, team)?.url }.getOrNull()
     }
-    return resolved ?: team.logo
+    return resolved ?: SportsLogoResolver.instant(ctx, team) ?: team.logo
 }
 
 @Composable
@@ -606,19 +627,19 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false, haloAl
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val url = rememberTeamLogoUrl(team)
         if (!url.isNullOrBlank()) {
-            // A very subtle dark shadow, centred behind the crest (cards only): depth and visibility, no light disc, no glow.
-            if (halo) Box(Modifier.fillMaxSize().drawBehind {
-                if (haloAlpha != null) {
-                    drawCircle(Brush.radialGradient(
-                        0f to Color.Black.copy(alpha = haloAlpha * 0.62f),
-                        0.42f to Color.Black.copy(alpha = haloAlpha * 0.26f),
-                        0.74f to Color.Transparent,
-                        radius = this.size.minDimension * 0.84f,
-                    ))
-                } else {
-                    drawCircle(Brush.radialGradient(listOf(Color(0x40000000), Color(0x00000000)), radius = this.size.minDimension * 0.5f))
+            // A shadow in the crest's own shape (cards only): its alpha, blurred, a little lower, tinted black. No disc, no glow.
+            if (halo) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val mask by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, url) { value = runCatching { CrestMasks.shadow(ctx, url) }.getOrNull() }
+                mask?.let {
+                    androidx.compose.foundation.Image(
+                        bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                        alpha = (haloAlpha ?: 0.28f).coerceIn(0.25f, 0.30f),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black, androidx.compose.ui.graphics.BlendMode.SrcIn),
+                        modifier = Modifier.fillMaxSize().offset(y = 2.dp),
+                    )
                 }
-            })
+            }
             // The crest as it is: full colour, centred, nothing drawn under it.
             SportsLogoImage(url, size, team.name)
         } else {
@@ -668,14 +689,14 @@ private fun LeagueHeader(league: League, onTable: (String) -> Unit) {
 @Composable
 private fun LeagueTile(l: League, onClick: () -> Unit) {
     val base = officialLeagueColor(l)
-    val logo = SportsFeeds.leagueLogos[l.id]
+    val logo = rememberLeagueLogo(l)
     MuiFocusBox(Modifier.size(width = 182.dp, height = 74.dp), shape = RoundedCornerShape(18.dp), scale = 1f, glow = true, onClick = onClick) { _ ->
         Box(
             Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
                 .leagueCircleGradient(l),
             contentAlignment = Alignment.Center,
         ) {
-            if (logo != null && SportsLeagueLogos.showsOriginal(l.id)) OriginalLeagueLogo(logo, 74.dp, round = false, light = l.id in SportsLeagueLogos.NEEDS_LIGHT_DISC, fill = 0.78f)
+            if (logo != null && SportsLeagueLogos.showsOriginal(l.id)) ConfiguredLeagueLogo(logo, 74.dp, SportsLeagueLogos.makeWhite(l.id), fill = 0.78f)
             else if (logo != null) MuiLeagueMark(logo, 44.dp, fallbackText = l.short, fullSize = 60.dp)
             else MuiText(l.short, size = 22, weight = FontWeight.Bold, align = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
         }
@@ -891,7 +912,7 @@ internal fun MuiMatchCard(
     val crests = two && sport != Sport.TENNIS
     val c1 = if (crests) rememberTeamPaint(sides[0].team) else official
     val c2 = if (crests) rememberTeamPaint(sides[1].team) else companion(official)
-    val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
+    val logo = rememberLeagueLogo(league)
     val caption = if (two) "${sides[0].team.name} ${if (sport.homeFirst) "vs" else "at"} ${sides[1].team.name}" else ev.title
     // Games on another day than today say which day ("Sat 6 Dec · 8:00 PM"), so a card is never just a bare time
     // that could belong to any date. Fight cards at midnight have no real time: they show the date alone.
@@ -914,15 +935,15 @@ internal fun MuiMatchCard(
     val showImage = cardImage != null && imageOk
     // The design picked in Sports settings. Gradient (the default) is the v8.3 card, untouched; the others draw their own
     // background and place the crests by their own values (MuiCardMath.kt). Games without two crests keep the gradient.
-    val style = if (crests) CardStyles.current else CardStyle.GRADIENT
+    val style = CardStyles.current
     val look = CardLook.cfg(style)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         MuiFocusBox(Modifier.fillMaxWidth().height(CARD_H), shape = RoundedCornerShape(CARD_R), scale = 1f, glow = true, onClick = onClick) { focused ->
             BoxWithConstraints(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(CARD_R)).background(Mui.Raised)
-                    .let { if (style == CardStyle.GRADIENT) it.sportsGradient(c1, c2) else it }
+                    .let { if (!crests) it.sportsGradient(c1, c2) else it }
             ) {
-                if (style != CardStyle.GRADIENT && !showImage) MatchCardArt(style, c1, c2, sides[0].team.logo, sides[1].team.logo, Modifier.fillMaxSize())
+                if (crests && !showImage) MatchCardArt(style, c1, c2, sides[0].team.logo, sides[1].team.logo, Modifier.fillMaxSize())
                 // Every size and position below is a fraction of the card, so it looks the same at any size.
                 val cw = maxWidth
                 val ch = maxHeight
@@ -949,18 +970,12 @@ internal fun MuiMatchCard(
                 if (showImage) Unit
                 else if (crests) {
                     // Both crests: centres at 25% and 75% of the width, 54% down, 52% of the height (over the darker half).
-                    if (style == CardStyle.GRADIENT) {
-                        val crest = ch * 0.52f
-                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * 0.25f - crest / 2f, y = ch * 0.54f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true) }
-                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * 0.75f - crest / 2f, y = ch * 0.54f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true) }
-                    } else {
-                        // The format's own placement: centres at 50% -/+ (crest spread x 50%) of the width, 55.5% down.
-                        val crest = ch * look.crest.toFloat()
-                        val spread = look.cgap.toFloat() * 0.5f
-                        val a = look.halo.toFloat()
-                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f - spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true, haloAlpha = a) }
-                        Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f + spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true, haloAlpha = a) }
-                    }
+                    // The design's own placement: centres at 50% -/+ (crest spread x 50%) of the width (24% and 76%), 55.5% down.
+                    val crest = ch * look.crest.toFloat()
+                    val spread = look.cgap.toFloat() * 0.5f
+                    val shade = look.halo.toFloat()
+                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f - spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[0].team, crest, halo = true, haloAlpha = shade) }
+                    Box(Modifier.align(Alignment.TopStart).offset(x = cw * (0.5f + spread) - crest / 2f, y = ch * 0.555f - crest / 2f)) { MuiTeamLogo(sides[1].team, crest, halo = true, haloAlpha = shade) }
                 } else {
                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 34.dp), verticalArrangement = Arrangement.Center) {
                         if (two) {
@@ -1185,7 +1200,7 @@ private fun MuiMatchDrawer(
                 if (two) {
                     val c1 = rememberTeamPaint(sides[0].team)
                     val c2 = rememberTeamPaint(sides[1].team)
-                    val logo = league?.let { SportsFeeds.leagueLogos[it.id] }
+                    val logo = rememberLeagueLogo(league)
                     Box(Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(22.dp)).sportsGradient(c1, c2)) {
                         Row(Modifier.fillMaxSize().padding(horizontal = 30.dp), verticalAlignment = Alignment.CenterVertically) {
                             MuiTeamLogo(sides[0].team, 84.dp)
@@ -1350,7 +1365,11 @@ private fun MuiTables(
                     ) {
                         MuiText("${r.pos}", size = 15, weight = FontWeight.Bold, modifier = Modifier.width(36.dp))
                         Box(Modifier.size(28.dp)) {
-                            if (!r.logo.isNullOrBlank()) AsyncImage(model = r.logo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                            // The table's own crest when it has one; every club without one (CAF Confederation Cup, Brasileirao,
+                            // the Algerian league...) is looked up through the logo providers.
+                            val rowTeam = remember(r.id, current) { TeamInfo(current, r.id, r.name, r.name, r.abbr, null, null, null, r.logo) }
+                            val rowLogo = rememberTeamLogoUrl(rowTeam)
+                            if (!rowLogo.isNullOrBlank()) AsyncImage(model = com.nuvio.tv.livetv.sports.SportsImages.secure(rowLogo), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
                         Spacer(Modifier.width(12.dp))
                         MuiText(r.name, size = 15, weight = FontWeight.Medium, modifier = Modifier.weight(1f))

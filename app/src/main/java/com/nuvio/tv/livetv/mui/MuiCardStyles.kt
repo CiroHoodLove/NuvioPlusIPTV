@@ -26,7 +26,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.asImageBitmap
 import com.nuvio.tv.livetv.sports.SportsLookPrefs
 import kotlin.math.abs
 import kotlin.math.cos
@@ -115,7 +116,7 @@ internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, logoA: String?
                 val h = ch * g.heightFactor
                 val x = cw * (kotlin.math.abs(g.xPercent) / 100f)
                 Box(Modifier.fillMaxSize().clip(polyShape(g.clip))) {
-                    GhostCrest(url, g.left, g.opacity, h, if (g.left) -x else x)
+                    GhostCrest(url, g, h, if (g.left) -x else x)
                 }
             }
         }
@@ -123,17 +124,28 @@ internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, logoA: String?
     }
 }
 
-/** A big faint copy of a crest hanging off its half's outer edge: black on a light crest, white on a dark one. */
+/**
+ * A big faint copy of a crest hanging off its half's outer edge, drawn as an OUTLINE: the lines of the crest (its edge and the
+ * contrast inside it), made once off-screen (see [CrestMasks]) and tinted with the half's own colour, darkened, at a low opacity.
+ * A crest with no clean inner lines gets its outer contour only, at about 12%.
+ */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(url: String, left: Boolean, opacity: Float, height: androidx.compose.ui.unit.Dp, offsetX: androidx.compose.ui.unit.Dp) {
-    val dark = remember(url) { MuiLogoColors.isDark(url) }
-    AsyncImage(
-        model = url,
+private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(url: String, g: Layer.Ghost, height: androidx.compose.ui.unit.Dp, offsetX: androidx.compose.ui.unit.Dp) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val mask by androidx.compose.runtime.produceState<CrestMasks.Outline?>(null, url) { value = runCatching { CrestMasks.outline(ctx, url) }.getOrNull() }
+    val o = mask ?: return
+    val alpha = when {
+        o.contourOnly -> 0.12f
+        g.dark -> maxOf(0.30f, g.opacity * 3f)
+        else -> maxOf(0.18f, g.opacity * 2f)
+    }
+    androidx.compose.foundation.Image(
+        bitmap = o.bitmap.asImageBitmap(),
         contentDescription = null,
         contentScale = ContentScale.Fit,
-        alignment = if (left) Alignment.CenterStart else Alignment.CenterEnd,
-        alpha = (opacity * 1.6f).coerceAtMost(1f),
-        colorFilter = ColorFilter.tint(if (dark) Color.White else Color.Black, BlendMode.SrcIn),
-        modifier = Modifier.align(if (left) Alignment.CenterStart else Alignment.CenterEnd).offset(x = offsetX).height(height).width(height * 1.5f),
+        alignment = if (g.left) Alignment.CenterStart else Alignment.CenterEnd,
+        alpha = alpha,
+        colorFilter = ColorFilter.tint(Color(g.tintArgb), BlendMode.SrcIn),
+        modifier = Modifier.align(if (g.left) Alignment.CenterStart else Alignment.CenterEnd).offset(x = offsetX).height(height).width(height * 1.5f),
     )
 }

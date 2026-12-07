@@ -71,6 +71,9 @@ internal object SportsPosters {
     /** After a "too many requests" answer nothing is asked for a minute. */
     @Volatile private var pausedUntil = 0L
 
+    /** True while a video plays (see MuiPlayer): background lookups wait, what is cached still shows. */
+    @Volatile var paused = false
+
     @Volatile private var engine: PosterEngine? = null
     @Volatile private var store: DiskArtStore? = null
 
@@ -97,7 +100,7 @@ internal object SportsPosters {
                 sport = league?.sport?.let { tsdbSport(it) },
                 multiDay = league?.kind == LeagueKind.EVENT || ev.sessions.isNotEmpty(),
                 leagueName = league?.name,
-                leagueFallback = league?.sport == Sport.TENNIS || league?.sport == Sport.FIGHTING,
+                leagueFallback = league?.sport == Sport.FIGHTING, // tennis: no tour poster on a match card (it would flood every card)
             )
         )
     }
@@ -163,6 +166,9 @@ internal object SportsPosters {
     /** {"events": [...]} or {"events": null}. Anything else (an error page, an invalid-key message) is a failure, not "none". */
     internal fun parse(body: String): List<TsdbEvent>? {
         val root = try { JSONObject(body) } catch (_: Exception) { return null }
+        // A real answer always carries one of these lists, even when it is null ("nothing found"). Without any of them it is
+        // an error message (a bad key, a limit, a maintenance page): a failure, never "none".
+        if (!root.has("events") && !root.has("leagues") && !root.has("countries")) return null
         // Events, or (the league list) leagues, which TheSportsDB's old league call files under "countries".
         val arr = root.optJSONArray("events") ?: root.optJSONArray("leagues") ?: root.optJSONArray("countries") ?: return emptyList()
         val out = ArrayList<TsdbEvent>(arr.length())
@@ -234,10 +240,18 @@ internal object SportsPosters {
         }
 
         @Synchronized
-        override fun get(key: String): ArtStore.Entry? = entries[key]
+        // Least recently used goes first: a look moves the entry to the end of the order.
+        override fun get(key: String): ArtStore.Entry? = entries.remove(key)?.also { entries[key] = it }
 
         override fun forgetMissing() {
-            synchronized(this) { entries.entries.removeAll { !it.value.art.hasAny } }
+            val schedule: Boolean
+            synchronized(this) {
+                entries.entries.removeAll { !it.value.art.hasAny }
+                schedule = !saving
+                if (schedule) saving = true
+            }
+            // The forgetting is written out too, or the old "none" answers would come back at the next start.
+            if (schedule) scope.launch { delay(SAVE_DELAY_MS); save() }
         }
 
         override fun put(key: String, art: EventArt, at: Long) {

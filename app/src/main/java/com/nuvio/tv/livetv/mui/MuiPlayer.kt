@@ -118,6 +118,19 @@ internal fun MuiPlayer(
     onOptions: (LiveChannel) -> Unit,
     onOpenSports: () -> Unit = {},
 ) {
+    // While a video plays the Sports artwork and logo lookups wait (they would compete with the stream for the network and the
+    // decoder); they carry on when the player closes.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.nuvio.tv.livetv.sports.SportsPosters.paused = true
+        com.nuvio.tv.livetv.sports.SportsLogoResolver.paused = true
+        com.nuvio.tv.livetv.sports.SportsUfcHeadshots.paused = true
+        onDispose {
+            com.nuvio.tv.livetv.sports.SportsPosters.paused = false
+            com.nuvio.tv.livetv.sports.SportsLogoResolver.paused = false
+            com.nuvio.tv.livetv.sports.SportsUfcHeadshots.paused = false
+        }
+    }
+
     val root = remember { FocusRequester() }
     var barVisible by remember { mutableStateOf(true) }
     var barTick by remember { mutableIntStateOf(0) }

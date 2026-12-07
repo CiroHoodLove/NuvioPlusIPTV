@@ -111,13 +111,25 @@ internal class PosterEngine(
     /** The artwork for [q], or null when TheSportsDB has none we are sure belongs to the event. */
     suspend fun artFor(q: PosterQuery): EventArt? {
         cached(q.key)?.let { return it.takeIf(EventArt::hasAny) }
+        if (SportsPosters.paused) return null
         if ((failedUntil[q.key] ?: 0L) > now()) return null
 
         val found = ArrayList<TsdbEvent>()
         var reached = true
         var best: TsdbEvent? = null
 
-        if (q.sport != null) {
+        if (q.sport != null && q.multiDay && q.sport.equals("Fighting", true)) {
+            // One request lists a whole season of UFC cards with their posters (the next / past league lists hold only one event
+            // on the free key), so a card no longer costs a lookup of its own. The day lists below stay as the fallback.
+            val year = java.util.Calendar.getInstance().apply { timeInMillis = q.startMs }.get(java.util.Calendar.YEAR)
+            for (path in listOf("eventsseason.php?id=4443&s=$year")) {
+                val list = cachedList("U|$path", DAY_TTL_MS, path)
+                if (list == null) { reached = false; continue }
+                found += list
+            }
+            best = pick(q, found)
+        }
+        if (best == null && q.sport != null) {
             // A fight card is listed under the US date, which can be the day before or after ESPN's UTC one.
             val offsets = if (q.multiDay) listOf(0, -1, 1) else listOf(0)
             for (off in offsets) {
@@ -157,22 +169,32 @@ internal class PosterEngine(
 
     /** Everything TheSportsDB lists for one sport on one day. One request serves every card of that sport and day. */
     private suspend fun eventsOn(sport: String, day: String): List<TsdbEvent>? {
-        val key = "$sport|$day"
-        days[key]?.takeIf { now() - it.first < DAY_TTL_MS }?.let { return it.second }
-        val list = network("eventsday.php?d=$day&s=" + underscored(sport)) ?: return null
-        if (days.size > 60) days.clear()
-        days[key] = now() to list
-        return list
+        return cachedList("$sport|$day", DAY_TTL_MS, "eventsday.php?d=$day&s=" + underscored(sport))
+    }
+
+    /**
+     * One list from the day cache or the network. The cache is looked at again INSIDE the lock, so two cards asking for the
+     * same sport and day at the same moment make one request, not two. When the cache is full the oldest entries go, not all of them.
+     */
+    private suspend fun cachedList(key: String, ttl: Long, path: String): List<TsdbEvent>? {
+        days[key]?.takeIf { now() - it.first < ttl }?.let { return it.second }
+        return gate.withLock {
+            days[key]?.takeIf { now() - it.first < ttl }?.let { return@withLock it.second }
+            val wait = lastCallAt + gapMs - now()
+            if (wait > 0) pause(wait)
+            val answer = fetch(path)
+            lastCallAt = now()
+            if (answer != null) {
+                while (days.size >= 60) days.entries.minByOrNull { it.value.first }?.let { days.remove(it.key) } ?: break
+                days[key] = now() to answer
+            }
+            answer
+        }
     }
 
     /** Every league TheSportsDB lists for one sport, with its own poster and fanart. */
     private suspend fun leaguesOf(sport: String): List<TsdbEvent>? {
-        val key = "L|$sport"
-        days[key]?.takeIf { now() - it.first < LEAGUE_TTL_MS }?.let { return it.second }
-        val list = network("search_all_leagues.php?s=" + underscored(sport)) ?: return null
-        if (days.size > 60) days.clear()
-        days[key] = now() to list
-        return list
+        return cachedList("L|$sport", LEAGUE_TTL_MS, "search_all_leagues.php?s=" + underscored(sport))
     }
 
     /** One paced request: never two at once, never closer together than [gapMs]. */
@@ -231,6 +253,17 @@ internal class PosterEngine(
             // The same series on the same night ("UFC Fight Night") with other fighters listed: still the same night.
             if (name < MIN_NAME_SCORE && q.multiDay && c.dateMs != null && near <= 2 * DAY_MS &&
                 wanted.any { w -> listOfNotNull(c.name, c.alt).any { sameSeries(w, it) } }) name = 0.72
+            // A numbered card ("UFC 312: Du Plessis vs. Strickland 2") is the same night as "UFC 312", and a card whose main
+            // event has the same two surnames is the same card, whatever else its title says.
+            if (name < MIN_NAME_SCORE && q.multiDay) {
+                val names = listOfNotNull(c.name, c.alt)
+                val num = wanted.mapNotNull { eventNumber(it) }.firstOrNull()
+                if (num != null && names.any { eventNumber(it) == num }) name = 0.92
+                else {
+                    val fighters = wanted.map { fighterTokens(it) }.firstOrNull { it.size >= 2 }
+                    if (fighters != null && names.any { n -> val t = fighterTokens(n).toSet(); t.isNotEmpty() && fighters.all { f -> f in t } }) name = 0.88
+                }
+            }
             if (name < MIN_NAME_SCORE) continue
             val score = name + 0.15 * (1.0 - near.toDouble() / window) + (if (c.art.hasAny) 0.05 else 0.0)
             if (score > bestScore) { best = c; bestScore = score }
@@ -255,6 +288,20 @@ internal class PosterEngine(
          * Two names that start with the same two or more words, numbers left out ("UFC Fight Night 295 ..." and
          * "UFC Fight Night: ..."). "UFC 310" and "UFC 311" share only one word, so they never count.
          */
+        /** The number of a numbered card: "UFC 312: Du Plessis vs. Strickland 2" and "UFC 312" are both 312. */
+        internal fun eventNumber(t: String): String? = Regex("""\bUFC\s*(\d{2,4})\b""", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+
+        /** The surnames of the main event: the last word on each side of "vs", with a trailing rematch number dropped. */
+        internal fun fighterTokens(t: String): List<String> {
+            val body = t.substringAfter(':', t)
+            val sides = body.split(Regex("""\s+vs\.?\s+""", RegexOption.IGNORE_CASE))
+            if (sides.size != 2) return emptyList()
+            return sides.mapNotNull { side ->
+                java.text.Normalizer.normalize(side.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+                    .split(Regex("[^a-z]+")).filter { it.length >= 3 }.lastOrNull()
+            }
+        }
+
         internal fun sameSeries(a: String, b: String): Boolean {
             val wa = words(a).filterNot(::isNumber)
             val wb = words(b).filterNot(::isNumber)

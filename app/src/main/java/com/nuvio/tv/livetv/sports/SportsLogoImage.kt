@@ -21,12 +21,16 @@ import java.net.URI
  */
 internal object SportsImages {
     /** Pixel sizes asked for, so the image cache keeps a few copies per logo, not one per slot. */
-    private val SIZES = intArrayOf(64, 128, 256)
+    private val SIZES = intArrayOf(64, 128, 256, 512)
     private val ESPN_HOST = Regex("""a\d?\.espncdn\.com""")
 
     /** A smaller copy of [url] for a slot [px] pixels wide, or null to load [url] itself. */
-    fun sized(url: String, px: Int): String? {
+    /** http:// is upgraded to https:// (the hosts all serve both, and a plain request is refused on newer Android). */
+    fun secure(url: String): String = if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
+
+    fun sized(rawUrl: String, px: Int): String? {
         if (px <= 0) return null
+        val url = secure(rawUrl)
         val want = SIZES.firstOrNull { it >= px } ?: return null
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
@@ -39,7 +43,8 @@ internal object SportsImages {
             (host == "thesportsdb.com" || host.endsWith(".thesportsdb.com")) &&
                 path.contains("/images/media/") &&
                 (path.endsWith(".png", ignoreCase = true) || path.endsWith(".jpg", ignoreCase = true)) ->
-                "$url/small"
+                // The base file is the 512 px badge; "medium" is the 500 px copy. (The old "small" copy was too blurry for crests.)
+                "$url/medium"
             else -> null
         }
     }
@@ -60,7 +65,7 @@ internal fun SportsLogoImage(
     val small = remember(url, px) { SportsImages.sized(url, px) }
     var smallFailed by remember(url) { mutableStateOf(false) }
     AsyncImage(
-        model = if (small != null && !smallFailed) small else url,
+        model = if (small != null && !smallFailed) small else SportsImages.secure(url),
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = modifier,

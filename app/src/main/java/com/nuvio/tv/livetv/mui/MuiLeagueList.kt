@@ -153,6 +153,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.countrySection(
 }
 
 @Composable
+private fun SubHeading(text: String) {
+    MuiText(text, size = 17, color = Mui.Dim, strong = false, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+}
+
+@Composable
 private fun Heading(text: String, hint: String? = null) {
     Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp, end = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         MuiText(text, size = 24, strong = true, modifier = Modifier.weight(1f, fill = false))
@@ -175,6 +180,7 @@ internal fun MuiLeagueList(
     onMenu: (League) -> Unit,
     onOpen: (League) -> Unit,
 ) {
+    var showAll by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
         bySport.forEachIndexed { si, (sport, all) ->
             val title = if (single) "All ${sport.label.lowercase()} leagues" else sport.label
@@ -188,19 +194,38 @@ internal fun MuiLeagueList(
             val men = all.filter { !it.women }
             val women = all.filter { it.women }
             if (sport == Sport.FOOTBALL) {
-                val top = MuiTopFootball.mapNotNull { id -> men.firstOrNull { it.id == id } }
-                if (top.isNotEmpty()) {
-                    item(key = "top:h") { Heading("Top leagues") }
-                    leagueGrid("top", top, onMenu, onOpen)
+                // The curated menu first (FootballMenu); every other football competition is behind "Show all competitions".
+                val byId = all.associateBy { it.id }
+                fun pick(ids: List<String>) = ids.mapNotNull { byId[it] }
+                val top = pick(FootballMenu.TOP)
+                if (top.isNotEmpty()) { item(key = "top:h") { Heading("Top leagues") }; leagueGrid("top", top, onMenu, onOpen) }
+                val clubCups = pick(FootballMenu.CLUB_CUPS)
+                val national = pick(FootballMenu.NATIONAL_TOURNAMENTS) + all.filter { it.id.startsWith(FootballMenu.QUALIFIER_PREFIX) && !it.women }
+                if (clubCups.isNotEmpty() || national.isNotEmpty()) {
+                    item(key = "intl:h") { Heading("International and continental cups") }
+                    if (clubCups.isNotEmpty()) { item(key = "intl:club") { SubHeading("Club cups") }; leagueGrid("club", clubCups, onMenu, onOpen) }
+                    if (national.isNotEmpty()) { item(key = "intl:nat") { SubHeading("National team tournaments") }; leagueGrid("nat", national, onMenu, onOpen) }
                 }
-                val rest = men.filter { it !in top }
-                if (rest.isNotEmpty()) {
-                    item(key = "men:h") { Heading("Men's competitions") }
-                    countrySection("men", countryBlocks(rest), onMenu, onOpen)
+                val domestic = FootballMenu.DOMESTIC.mapNotNull { (code, ids) -> pick(ids).takeIf { it.isNotEmpty() }?.let { code to it } }
+                if (domestic.isNotEmpty()) {
+                    item(key = "dom:h") { Heading("Top domestic leagues and cups") }
+                    countrySection("dom", domestic.map { (code, ls) -> val o = leagueOrigin(ls.first()); CountryBlock(o, ls.filter { !isCup(it) }, ls.filter { isCup(it) }) }, onMenu, onOpen)
                 }
-                if (women.isNotEmpty()) {
-                    item(key = "women:h") { Heading("Women's competitions") }
-                    countrySection("women", countryBlocks(women), onMenu, onOpen)
+                val women = pick(FootballMenu.WOMEN)
+                if (women.isNotEmpty()) { item(key = "women:h") { Heading("Women's football") }; leagueGrid("women", women, onMenu, onOpen) }
+                // Lower tiers and everything else: one toggle at the bottom, then the full list by country (men's, then women's).
+                item(key = "all:toggle") {
+                    Row(Modifier.padding(top = 22.dp, bottom = 6.dp)) {
+                        MuiPill(if (showAll) "Hide all competitions" else "Show all competitions", showAll, onClick = { showAll = !showAll })
+                    }
+                }
+                if (showAll) {
+                    val shown = top.toSet() + clubCups + national + domestic.flatMap { it.second } + women
+                    val rest = all.filter { it !in shown }
+                    val men = rest.filter { !it.women }
+                    val womenRest = rest.filter { it.women }
+                    if (men.isNotEmpty()) { item(key = "men:h") { Heading("All men's competitions") }; countrySection("men", countryBlocks(men), onMenu, onOpen) }
+                    if (womenRest.isNotEmpty()) { item(key = "womenall:h") { Heading("All women's competitions") }; countrySection("womenall", countryBlocks(womenRest), onMenu, onOpen) }
                 }
             } else {
                 if (men.isNotEmpty()) {

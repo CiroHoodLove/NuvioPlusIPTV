@@ -752,9 +752,9 @@ internal class SportsFeeds {
          */
         /** League logos: the hand-checked ones (see [SportsLeagueLogos]) win over what the feeds send. */
         val leagueLogos: java.util.concurrent.ConcurrentHashMap<String, String> = object : java.util.concurrent.ConcurrentHashMap<String, String>() {
-            override fun get(key: String): String? = SportsLeagueLogos.OVERRIDES[key]
-                ?: if (SportsLeagueLogos.feedLogoIsGeneric(key)) null else super.get(key)
-            override fun containsKey(key: String): Boolean = key in SportsLeagueLogos.OVERRIDES || super.containsKey(key)
+            override fun get(key: String): String? = SportsLeagueLogos.urlFor(key)
+                ?: super.get(key)?.takeUnless { SportsLeagueLogos.feedLogoIsGeneric(key, it) }
+            override fun containsKey(key: String): Boolean = SportsLeagueLogos.urlFor(key) != null || super.containsKey(key)
         }
 
         /**

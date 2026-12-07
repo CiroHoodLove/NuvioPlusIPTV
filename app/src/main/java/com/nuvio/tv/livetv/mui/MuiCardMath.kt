@@ -24,15 +24,14 @@ import kotlin.math.sqrt
 // ------------------------------------------------------------------ the four formats and their tuned values
 
 enum class CardStyle(val id: String) {
-    /** The v8.3 card gradient, untouched: the default. */
+    /** The guide's gradient format (the bridge and two blooms): the default. */
     GRADIENT("gradient"),
-    /** The guide's gradient format (bridge, blooms): a separate choice. */
-    BLEND("blend"),
     SPLIT("split"),
     GHOST("ghost"),
     STUDIO("studio");
 
     companion object {
+        /** Any saved value that is not a current design (the removed v8.3 gradient, "blend", "Gradient 2") becomes the default. */
         fun of(id: String?) = values().firstOrNull { it.id == id } ?: GRADIENT
     }
 }
@@ -50,11 +49,13 @@ class CardCfg(
 object CardLook {
     const val CMIN = 0.12
 
+    // Crests are 0.44 of the card height on the gradient and 0.42 on the others, their centres at 24% and 76% of the width
+    // (spread 0.52: 50% -/+ 26%), so the score in the middle and the league mark on top have room.
     fun cfg(style: CardStyle): CardCfg = when (style) {
-        CardStyle.GRADIENT, CardStyle.BLEND -> CardCfg(vivid = 1.30, lmin = 0.35, lmax = 0.70, crest = 0.65, cgap = 0.44, halo = 0.30)
-        CardStyle.SPLIT -> CardCfg(vivid = 1.20, lmin = 0.42, lmax = 0.63, crest = 0.65, cgap = 0.43, halo = 0.26, shade = 0.21, shadeAngle = 210.0)
-        CardStyle.GHOST -> CardCfg(vivid = 1.24, lmin = 0.42, lmax = 0.63, crest = 0.65, cgap = 0.43, halo = 0.26, shade = 0.17, ghostOp = 0.10, ghostSize = 1.3, ghostX = -28.0, ribbon = 0.22)
-        CardStyle.STUDIO -> CardCfg(vivid = 1.08, lmin = 0.42, lmax = 0.64, crest = 0.65, cgap = 0.43, halo = 0.40, boltW = 2.1, boost = 0.20, beam = 0.11)
+        CardStyle.GRADIENT -> CardCfg(vivid = 1.30, lmin = 0.35, lmax = 0.70, crest = 0.44, cgap = 0.52, halo = 0.30)
+        CardStyle.SPLIT -> CardCfg(vivid = 1.20, lmin = 0.42, lmax = 0.63, crest = 0.42, cgap = 0.52, halo = 0.26, shade = 0.21, shadeAngle = 210.0)
+        CardStyle.GHOST -> CardCfg(vivid = 1.24, lmin = 0.42, lmax = 0.63, crest = 0.42, cgap = 0.52, halo = 0.26, shade = 0.17, ghostOp = 0.10, ghostSize = 1.3, ghostX = -28.0, ribbon = 0.22)
+        CardStyle.STUDIO -> CardCfg(vivid = 1.08, lmin = 0.42, lmax = 0.64, crest = 0.42, cgap = 0.52, halo = 0.40, boltW = 2.1, boost = 0.20, beam = 0.11)
     }
 }
 
@@ -73,7 +74,7 @@ sealed class Layer {
     /** A thin line along a polyline (percent), drawn on the cut. */
     class Line(val pts: Poly, val argb: Int, val widthDp: Float) : Layer()
     /** A big faint crest of one team on its half's outer edge, clipped to that half. */
-    class Ghost(val left: Boolean, val clip: Poly, val opacity: Float, val heightFactor: Float, val xPercent: Float) : Layer()
+    class Ghost(val left: Boolean, val clip: Poly, val opacity: Float, val heightFactor: Float, val xPercent: Float, val tintArgb: Int, val dark: Boolean) : Layer()
 }
 
 class CardArt(val layers: List<Layer>)
@@ -254,8 +255,11 @@ private fun splitArt(a: Lch, b: Lch, k: CardCfg, ghost: Boolean): CardArt {
             Stop(0f, 0x00000000), Stop(from / 100f, 0x00000000), Stop(from / 100f, withAlpha(0, op)), Stop(to / 100f, withAlpha(0, op)), Stop(to / 100f, 0x00000000), Stop(1f, 0x00000000))
         layers += Layer.Linear(125f, ribbon(44f, 66f, k.ribbon), lh)
         layers += Layer.Linear(125f, ribbon(28f, 52f, k.ribbon * 1.1), rh)
-        layers += Layer.Ghost(true, lh, k.ghostOp.toFloat(), k.ghostSize.toFloat(), k.ghostX.toFloat())
-        layers += Layer.Ghost(false, rh, k.ghostOp.toFloat(), k.ghostSize.toFloat(), k.ghostX.toFloat())
+        // The outline takes the half's own colour, made darker (never white), at a low opacity; on a dark half the opacity
+        // is raised to a floor of 30%, so the lines stay readable on dark clubs (Inter, Newcastle).
+        fun tint(c: Lch) = lchArgb((c.l * 0.55).coerceIn(0.08, 0.40), c.c * 0.9, c.h)
+        layers += Layer.Ghost(true, lh, k.ghostOp.toFloat(), k.ghostSize.toFloat(), k.ghostX.toFloat(), tint(a), a.l < 0.46)
+        layers += Layer.Ghost(false, rh, k.ghostOp.toFloat(), k.ghostSize.toFloat(), k.ghostX.toFloat(), tint(b), b.l < 0.46)
     }
     layers += Layer.Line(listOf((50 + k.tilt).toFloat() to 0f, (50 - k.tilt).toFloat() to 100f), GOLD, 2.2f)
     return CardArt(layers)
@@ -313,7 +317,7 @@ fun cardArt(style: CardStyle, rgbA: DoubleArray, rgbB: DoubleArray): CardArt {
     val k = CardLook.cfg(style)
     val (a, b) = pairColors(rgbA, rgbB, k)
     return when (style) {
-        CardStyle.BLEND, CardStyle.GRADIENT -> gradientArt(a, b, k)
+        CardStyle.GRADIENT -> gradientArt(a, b, k)
         CardStyle.SPLIT -> splitArt(a, b, k, ghost = false)
         CardStyle.GHOST -> splitArt(a, b, k, ghost = true)
         CardStyle.STUDIO -> studioArt(a, b, k)

@@ -159,7 +159,7 @@ internal fun MuiUfcPage(
                     .background(Brush.horizontalGradient(listOf(deepen(base), Mui.Card))),
             ) {
                 if (backdrop != null && backOk) {
-                    AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                    AsyncImage(model = artRequest(backdrop, 1280, 480), contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(), onError = { backOk = false })
                 }
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60D0D0D), Color(0x990D0D0D), Color(0x1A0D0D0D)))))
@@ -198,7 +198,7 @@ internal fun MuiUfcPage(
                                 }
                             }) { _ ->
                                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Mui.Raised)) {
-                                    if (image != null) AsyncImage(model = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    if (image != null) AsyncImage(model = artRequest(image, 440, 248), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     else Box(Modifier.fillMaxSize().angleGradient(listOf(vivid(base), cardMiddle(vivid(base), vivid(companion(base))), vivid(companion(base))), 135f, listOf(0f, 0.5f, 1f)), contentAlignment = Alignment.Center) {
                                         MuiText(shortName(ev.title), size = 20, weight = FontWeight.Black, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 40.dp))
                                     }
@@ -251,14 +251,33 @@ private fun UfcPoster(art: EventArt?, ev: SportsEvent, modifier: Modifier) {
     var failed by remember(url) { androidx.compose.runtime.mutableStateOf(false) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Mui.Raised)) {
         if (url != null && !failed) {
-            AsyncImage(model = url, contentDescription = ev.title, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize(), onError = { failed = true })
+            AsyncImage(model = artRequest(url, 320, 480), contentDescription = ev.title, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize(), onError = { failed = true })
         } else {
             val base = officialLeagueColor(SportsCatalog.league(UFC_LEAGUE_ID))
             Box(Modifier.fillMaxSize().angleGradient(listOf(vivid(base), cardMiddle(vivid(base), vivid(companion(base))), vivid(companion(base))), 135f, listOf(0f, 0.5f, 1f)), contentAlignment = Alignment.Center) {
-                MuiText(shortName(ev.title), size = 17, weight = FontWeight.Black, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3, modifier = Modifier.padding(8.dp))
+                // No poster: the two main-event fighters' portraits (ESPN) over the UFC gradient. Without both, the typographic gradient.
+                val heads by androidx.compose.runtime.produceState<com.nuvio.tv.livetv.sports.SportsUfcHeadshots.Pair2?>(null, ev.id) {
+                    value = runCatching { com.nuvio.tv.livetv.sports.SportsUfcHeadshots.of(ev) }.getOrNull()
+                }
+                val h = heads
+                if (h != null) {
+                    Row(Modifier.fillMaxSize()) {
+                        AsyncImage(model = artRequest(h.left, 320, 480), contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.weight(1f).fillMaxHeight())
+                        AsyncImage(model = artRequest(h.right, 320, 480), contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.weight(1f).fillMaxHeight())
+                    }
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x00000000), Color(0xCC000000)))))
+                }
+                MuiText(shortName(ev.title), size = 17, weight = FontWeight.Black, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 3, modifier = Modifier.padding(8.dp).align(if (h != null) Alignment.BottomCenter else Alignment.Center))
             }
         }
     }
+}
+
+/** An image request limited to the size it is shown at: a full-size poster is never decoded on a low-memory TV. */
+@Composable
+private fun artRequest(url: String, w: Int, h: Int): coil3.request.ImageRequest {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(url, w, h) { coil3.request.ImageRequest.Builder(ctx).data(com.nuvio.tv.livetv.sports.SportsImages.secure(url)).size(w, h).build() }
 }
 
 /**

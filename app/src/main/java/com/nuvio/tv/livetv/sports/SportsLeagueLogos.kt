@@ -11,35 +11,65 @@ package com.nuvio.tv.livetv.sports
 internal object SportsLeagueLogos {
     private const val WIKI = "https://commons.wikimedia.org/wiki/Special:FilePath/"
 
-    val OVERRIDES: Map<String, String> = mapOf(
-        // Ligue 1: the logo (the TheSportsDB badge for it is a blank block).
+    /** One league's look from assets/league-logos-final.json: the logo address, white or original, and the disc colours. */
+    class Cfg(val url: String, val makeWhite: Boolean, val isWhiteDisc: Boolean, val bg: Int, val bg2: Int)
+
+    @Volatile private var config: Map<String, Cfg> = emptyMap()
+    @Volatile private var installed = false
+
+    /** Reads the bundled league configuration once (the owner-curated file is the primary source for every league). */
+    fun install(ctx: android.content.Context) {
+        if (installed) return
+        synchronized(this) {
+            if (installed) return
+            val text = runCatching { java.io.File(ctx.filesDir, "league-logos-final.json").takeIf { it.exists() }?.readText() }.getOrNull()
+                ?: runCatching { ctx.assets.open("league-logos-final.json").bufferedReader().use { it.readText() } }.getOrNull()
+            val out = HashMap<String, Cfg>()
+            runCatching {
+                val root = org.json.JSONObject(text ?: "{}")
+                for (k in root.keys()) {
+                    val o = root.optJSONObject(k) ?: continue
+                    fun col(n: String, d: Int) = runCatching { android.graphics.Color.parseColor(o.optString(n)) }.getOrDefault(d)
+                    out[k] = Cfg(o.optString("url"), o.optBoolean("makeWhite"), o.optBoolean("isWhiteDisc"), col("bgHex", 0xFF2D2D2D.toInt()), col("bgHex2", 0xFF1E1E1E.toInt()))
+                }
+            }
+            config = out
+            installed = true
+        }
+    }
+
+    fun cfg(leagueId: String): Cfg? = config[leagueId]
+
+    /** Used when a league is not in the bundled file: the hand-checked addresses of the earlier versions. */
+    private val FALLBACK: Map<String, String> = mapOf(
         "soccer/fra.1" to "https://r2.thesportsdb.com/images/media/league/logo/pp71fp1719637991.png",
-        // Bundesliga: the current badge, to be fitted inside its circle, never cropped.
         "soccer/ger.1" to "https://r2.thesportsdb.com/images/media/league/badge/teqh1b1679952008.png",
-        // Tennis: ATP is white artwork (for dark cards), WTA is purple.
         "tennis/atp" to "https://r2.thesportsdb.com/images/media/league/badge/q7aej51769857150.png",
         "tennis/wta" to "https://r2.thesportsdb.com/images/media/league/logo/zo0s0r1783855031.png",
-        // Rugby.
-        "rugby/180659" to "https://a.espncdn.com/guid/3c68c9b2-7e7c-3a78-9f96-cb954d22809d/logos/default-dark.png", // Six Nations
-        "rugby/17567" to WIKI + "2026%20Nations%20Championship%20Text%20Logo.svg?width=500", // Nations Championship
-        "rugby/270559" to WIKI + "Top%2014%20Logo.svg?width=500", // Top 14
-        "rugby/244293" to "https://upload.wikimedia.org/wikipedia/commons/2/21/The-Rugby-Championship-logo.jpg", // The Rugby Championship
-        "rugby/270555" to WIKI + "CurrieCuplogo.png?width=500", // Currie Cup
-        "rugby/242041" to "https://upload.wikimedia.org/wikipedia/en/2/25/Super_Rugby_Pacific_logo.png", // Super Rugby Pacific (fair use)
-        "rugby/270557" to WIKI + "United%20Rugby%20Championship%20logo.png?width=500", // URC (dark navy)
-        "rugby/271937" to WIKI + "InvestecChampionsCupLogo.svg?width=500", // Champions Cup (dark navy, fair use)
-        "rugby/289262" to WIKI + "Major%20League%20Rugby%20wordmark.svg?width=900", // MLR (wide: needs the width)
+        "rugby/180659" to "https://a.espncdn.com/guid/3c68c9b2-7e7c-3a78-9f96-cb954d22809d/logos/default-dark.png",
+        "rugby/17567" to WIKI + "2026%20Nations%20Championship%20Text%20Logo.svg?width=500",
+        "rugby/270559" to WIKI + "Top%2014%20Logo.svg?width=500",
+        "rugby/244293" to "https://upload.wikimedia.org/wikipedia/commons/2/21/The-Rugby-Championship-logo.jpg",
+        "rugby/270555" to WIKI + "CurrieCuplogo.png?width=500",
+        "rugby/242041" to "https://upload.wikimedia.org/wikipedia/en/2/25/Super_Rugby_Pacific_logo.png",
+        "rugby/270557" to WIKI + "United%20Rugby%20Championship%20logo.png?width=500",
+        "rugby/271937" to WIKI + "InvestecChampionsCupLogo.svg?width=500",
+        "rugby/289262" to WIKI + "Major%20League%20Rugby%20wordmark.svg?width=900",
     )
 
-    /** Dark artwork that disappears on a dark card: it sits on a light disc. */
-    val NEEDS_LIGHT_DISC: Set<String> = setOf("rugby/270557", "rugby/271937", "rugby/267979")
+    /** The league's own logo address: the bundled file first (when it has one), else the hand-checked table. Null: ask the resolver chain. */
+    fun urlFor(leagueId: String): String? = config[leagueId]?.url?.takeIf { it.isNotBlank() } ?: FALLBACK[leagueId]
 
-    /** Leagues shown with their original artwork (no white tint, no cutting out of a symbol). */
-    fun showsOriginal(leagueId: String): Boolean = leagueId in OVERRIDES
+    /** The league is described by the bundled file (or the table), so its logo is drawn as configured, never cut out or tinted by guesswork. */
+    fun showsOriginal(leagueId: String): Boolean = config.containsKey(leagueId) || leagueId in FALLBACK
+
+    /** White artwork (a silhouette made white on its coloured disc) when the file says so. */
+    fun makeWhite(leagueId: String): Boolean = config[leagueId]?.makeWhite ?: false
 
     /**
-     * ESPN's rugby leagues without a real logo of their own get a generic ball from the feed. That ball is not a logo:
-     * these leagues show their short name instead.
+     * What the feed sends for a league is not always a logo: ESPN's default team logo, and the generic ball it gives most
+     * rugby leagues. Those are not shown; the league's short name stands in.
      */
-    fun feedLogoIsGeneric(leagueId: String): Boolean = leagueId.startsWith("rugby/") && leagueId !in OVERRIDES
+    fun feedLogoIsGeneric(leagueId: String, url: String? = null): Boolean =
+        (leagueId.startsWith("rugby/") && showsOriginal(leagueId).not()) || (url?.contains("default-team-logo", ignoreCase = true) == true)
 }
