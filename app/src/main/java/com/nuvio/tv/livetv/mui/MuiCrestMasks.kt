@@ -10,6 +10,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size
 import coil3.toBitmap
+import com.nuvio.tv.livetv.sports.SportsLogoResolver
+import com.nuvio.tv.livetv.sports.TeamInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -115,6 +117,31 @@ internal object CrestMasks {
         }
         runCatching { (if (noisy) contour else plain).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         return Outline(bmp, noisy)
+    }
+
+    // ------------------------------------------------------------------ silhouette
+
+    private val silhouettes = LruCache<String, Outline>(40)
+
+    /**
+     * A team's monochrome footylogos crest (white, solid): the ghost's shape, recognisable as the crest itself
+     * instead of just its outline. Null when the team has no footylogos slug or no white version, and the caller
+     * falls back to [outline].
+     */
+    suspend fun silhouette(ctx: Context, team: TeamInfo): Outline? {
+        val slug = SportsLogoResolver.footySlug(ctx, team) ?: return null
+        val url = "https://assets.footylogos.com/logos/$slug-white-logo-footylogos.svg"
+        val key = hash(url)
+        silhouettes.get(key)?.let { return it }
+        return workers.withPermit {
+            silhouettes.get(key)?.let { return@withPermit it }
+            withContext(Dispatchers.Default) {
+                val f = File(ctx.cacheDir, "ghost_silhouette_$key.png")
+                val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
+                val bmp = disk ?: working(ctx, url)?.also { runCatching { f.outputStream().use { o -> it.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
+                bmp?.let { Outline(it, false).also { o -> silhouettes.put(key, o) } }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ shadow

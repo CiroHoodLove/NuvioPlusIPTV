@@ -954,7 +954,7 @@ internal fun MuiMatchCard(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(CARD_R)).background(Mui.Raised)
                     .let { if (!crests) it.sportsGradient(c1, c2) else it }
             ) {
-                if (crests && !showImage) MatchCardArt(style, c1, c2, sides[0].team.logo, sides[1].team.logo, Modifier.fillMaxSize())
+                if (crests && !showImage) MatchCardArt(style, c1, c2, sides[0].team, sides[1].team, Modifier.fillMaxSize())
                 // Every size and position below is a fraction of the card, so it looks the same at any size.
                 val cw = maxWidth
                 val ch = maxHeight

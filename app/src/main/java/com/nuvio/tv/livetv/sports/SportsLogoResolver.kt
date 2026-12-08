@@ -369,6 +369,16 @@ internal object SportsLogoResolver {
 
     private fun footyUrl(slug: String) = "https://www.footylogos.com/dls/logo/rgba-v1/$slug.png"
 
+    /**
+     * A team's footylogos slug from its name, or null when the name is not in the bundled index.
+     * The slug is never guessed: a name that is not in the index is a miss. The same three steps as [fromFootylogos].
+     */
+    internal fun footySlug(ctx: Context, team: TeamInfo): String? {
+        val idx = footy(ctx).clubs
+        return idx[norm(team.fullName)] ?: idx[norm(team.name)]
+            ?: idx.entries.firstOrNull { nameMatches(team, it.key) }?.value
+    }
+
     private fun fromFootylogos(ctx: Context, team: TeamInfo): Answer {
         val idx = footy(ctx).clubs
         val slugFound = idx[norm(team.fullName)] ?: idx[norm(team.name)]

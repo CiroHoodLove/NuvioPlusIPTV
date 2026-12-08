@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nuvio.tv.livetv.sports.SportsLookPrefs
+import com.nuvio.tv.livetv.sports.TeamInfo
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -101,7 +102,7 @@ private fun polyShape(p: Poly) = GenericShape { size, _ ->
  * over it by the card itself, and the focus ring and glow outside it.
  */
 @Composable
-internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, logoA: String?, logoB: String?, modifier: Modifier = Modifier) {
+internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, teamA: TeamInfo?, teamB: TeamInfo?, modifier: Modifier = Modifier) {
     val art = remember(style, c1, c2) { cardArt(style, rgbOf(c1), rgbOf(c2)) }
     val firstGhost = art.layers.indexOfFirst { it is Layer.Ghost }.let { if (it < 0) art.layers.size else it }
     val before = art.layers.subList(0, firstGhost)
@@ -111,12 +112,13 @@ internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, logoA: String?
         val cw = maxWidth; val ch = maxHeight
         Canvas(Modifier.fillMaxSize()) { before.forEach { drawLayer(it) } }
         ghosts.forEach { g ->
-            val url = if (g.left) logoA else logoB
+            val team = if (g.left) teamA else teamB
+            val url = team?.logo
             if (!url.isNullOrBlank()) {
                 val h = ch * g.heightFactor
                 val x = cw * (kotlin.math.abs(g.xPercent) / 100f)
                 Box(Modifier.fillMaxSize().clip(polyShape(g.clip))) {
-                    GhostCrest(url, g, h, if (g.left) -x else x)
+                    GhostCrest(team, url, g, h, if (g.left) -x else x)
                 }
             }
         }
@@ -125,14 +127,17 @@ internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, logoA: String?
 }
 
 /**
- * A big faint copy of a crest hanging off its half's outer edge, drawn as an OUTLINE: the lines of the crest (its edge and the
- * contrast inside it), made once off-screen (see [CrestMasks]) and tinted with the half's own colour, darkened, at a low opacity.
- * A crest with no clean inner lines gets its outer contour only, at about 12%.
+ * A big faint copy of a crest hanging off its half's outer edge: the team's monochrome footylogos crest (solid, so it
+ * reads as the crest itself), tinted with the half's own colour, darkened, at a low opacity. A team with no white
+ * version falls back to the crest's own outline, so no half is left with nothing.
  */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(url: String, g: Layer.Ghost, height: androidx.compose.ui.unit.Dp, offsetX: androidx.compose.ui.unit.Dp) {
+private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(team: TeamInfo?, url: String, g: Layer.Ghost, height: androidx.compose.ui.unit.Dp, offsetX: androidx.compose.ui.unit.Dp) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val mask by androidx.compose.runtime.produceState<CrestMasks.Outline?>(null, url) { value = runCatching { CrestMasks.outline(ctx, url) }.getOrNull() }
+    val mask by androidx.compose.runtime.produceState<CrestMasks.Outline?>(null, url, team?.key) {
+        value = team?.let { runCatching { CrestMasks.silhouette(ctx, it) }.getOrNull() }
+            ?: runCatching { CrestMasks.outline(ctx, url) }.getOrNull()
+    }
     val o = mask ?: return
     val alpha = when {
         o.contourOnly -> 0.12f
