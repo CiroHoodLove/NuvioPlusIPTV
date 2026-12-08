@@ -101,6 +101,9 @@ class LiveTvPlaybackController @Inject constructor(
     private var _player: ExoPlayer? = null
     val player: ExoPlayer? get() = _player
 
+    /** The channel now playing, including a synthetic video channel (a highlight), or null. */
+    val playingChannel: LiveChannel? get() = currentChannel
+
     private val _state = MutableStateFlow(LivePlaybackState())
     val state: StateFlow<LivePlaybackState> = _state.asStateFlow()
 
@@ -2101,6 +2104,47 @@ class LiveTvPlaybackController @Inject constructor(
     fun audioLabel(): String = tracksOf(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.label?.take(18) ?: "Audio"
 
     fun audioTracks(): List<LiveTrackOption> = tracksOf(C.TRACK_TYPE_AUDIO)
+
+    /** The video's available resolutions (one entry per height, highest first), for the Quality menu. */
+    fun videoTracks(): List<LiveTrackOption> {
+        val p = _player ?: return emptyList()
+        val byHeight = linkedMapOf<Int, LiveTrackOption>()
+        p.currentTracks.groups.forEachIndexed { gi, group ->
+            if (group.type != C.TRACK_TYPE_VIDEO) return@forEachIndexed
+            for (ti in 0 until group.length) {
+                if (!group.isTrackSupported(ti)) continue
+                val h = group.getTrackFormat(ti).height
+                if (h <= 0) continue
+                val existing = byHeight[h]
+                if (existing == null || group.isTrackSelected(ti)) {
+                    byHeight[h] = LiveTrackOption(gi, ti, "${h}p", group.isTrackSelected(ti))
+                }
+            }
+        }
+        return byHeight.entries.sortedByDescending { it.key }.map { it.value }
+    }
+
+    /** True when no video resolution is pinned: the player adapts on its own (the Quality menu's Auto). */
+    fun isVideoQualityAuto(): Boolean {
+        val p = _player ?: return true
+        val overrides = p.trackSelectionParameters.overrides
+        return p.currentTracks.groups.none { group ->
+            group.type == C.TRACK_TYPE_VIDEO && overrides.containsKey(group.mediaTrackGroup)
+        }
+    }
+
+    /** Picked in the Quality menu: that resolution stays; null is Auto (the player adapts on its own). */
+    fun pickVideoQuality(option: LiveTrackOption?) {
+        val p = _player ?: return
+        val builder = p.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        } else {
+            val group = p.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+            builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+        }
+        p.trackSelectionParameters = builder.build()
+    }
 
     /** Saved audio choices: channel key -> "language|label|channels" (kept up to date by Live TV). */
     var channelAudio: Map<String, String> = emptyMap()

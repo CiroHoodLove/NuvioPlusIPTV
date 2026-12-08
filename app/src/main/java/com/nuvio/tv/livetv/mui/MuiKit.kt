@@ -522,6 +522,10 @@ internal fun MuiPill(
     onClick: () -> Unit,
     height: Dp = 50.dp,
     off: Color = Mui.Card,
+    /** The text and icon colour while the pill is off (not selected). Null: the normal text colour. */
+    offFg: Color? = null,
+    /** The fill while the pill is focused (not selected). Null: the off fill, with only the focus ring. */
+    focusBg: Color? = null,
 ) {
     MuiFocusBox(
         modifier = modifier,
@@ -534,8 +538,17 @@ internal fun MuiPill(
         // On the selected (accent) pill a 2 dp dark gap keeps the accent focus ring from disappearing into the fill.
         ringGap = if (selected) 2.dp else 0.dp,
     ) { focused ->
-        val bg = if (selected) Mui.accent else off
-        val fg = if (selected) Mui.onAccent else Mui.Text
+        val bg = when {
+            selected -> Mui.accent
+            focused && focusBg != null -> focusBg
+            else -> off
+        }
+        val fg = when {
+            selected -> Mui.onAccent
+            focused && focusBg != null -> Mui.onAccent
+            offFg != null -> offFg
+            else -> Mui.Text
+        }
         Row(
             Modifier.height(height).clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 15.dp),
             verticalAlignment = Alignment.CenterVertically,

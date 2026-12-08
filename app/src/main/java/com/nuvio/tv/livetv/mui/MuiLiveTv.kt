@@ -195,6 +195,9 @@ internal fun MuiLiveTvScreen(
     DisposableEffect(Unit) { onDispose { LiveTvFullscreen.active.value = false } }
 
     val playing = remember(pb.channelKey, all) { pb.channelKey?.let { k -> all.firstOrNull { it.key == k } } }
+    // The channel the full-screen player shows: a live channel from the list, or the video now playing
+    // (a highlight, which is not in the list). The list itself keeps `playing` (null for a video).
+    val playerChannel = playing ?: vm.playback.playingChannel
     var previewRect by remember { mutableStateOf<Rect?>(null) }
     var rootPos by remember { mutableStateOf(Offset.Zero) }
 
@@ -207,7 +210,16 @@ internal fun MuiLiveTvScreen(
     // Leaving full screen, by Back or by OK, always lands in Live TV: the channel list opens on the channel that is
     // playing (its category selected, its row selected), also for a game that was opened from Sports. The way back
     // to Sports is then the navigation bar. (The same for every sport.)
+    // A video opened from Sports is the exception: it has no channel to land on, so Back goes back to Sports,
+    // where it came from, and the video is stopped.
     fun exitFull(viaBack: Boolean) {
+        val isVideo = pb.channelKey?.startsWith("video:") == true
+        if (isVideo && com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
+            vm.playback.stop()
+            full = false
+            onReturnToSports()
+            return
+        }
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
         full = false
         val recordingReturn = com.nuvio.tv.livetv.record.RecordingLaunch.takeReturn()
@@ -350,7 +362,7 @@ internal fun MuiLiveTvScreen(
             )
             if (full) {
                 MuiPlayer(
-                    vm = vm, channel = playing, pb = pb, programs = programs, now = now,
+                    vm = vm, channel = playerChannel, pb = pb, programs = programs, now = now,
                     isFavorite = playing?.key in user.favorites,
                     menuOpen = channelMenu != null,
                     barStyle = settings.modernFullBar, use24h = settings.use24HourClock,

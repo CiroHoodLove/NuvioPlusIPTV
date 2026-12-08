@@ -13,6 +13,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -268,9 +270,9 @@ internal fun MuiSportsScreen(
                 val barBefore by remember(barState) { androidx.compose.runtime.derivedStateOf { barState.canScrollBackward } }
                 val barAfter by remember(barState) { androidx.compose.runtime.derivedStateOf { barState.canScrollForward } }
                 LazyRow(
-                    Modifier.weight(1f).muiEdgeFade(start = if (barBefore) 40.dp else 0.dp, end = if (barAfter) 56.dp else 0.dp),
+                    Modifier.weight(1f).muiEdgeFade(start = if (barBefore) 40.dp else 0.dp, end = if (barAfter) 56.dp else 0.dp).clipToBounds(false),
                     state = barState, horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically,
-                    contentPadding = PaddingValues(start = GLOW_ROOM, end = 48.dp, top = 6.dp, bottom = 6.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 48.dp, top = 6.dp, bottom = 6.dp),
                 ) {
                     item { MuiPill(stringResource(R.string.mui_my_sports), view == "home" && chip == CHIP_MINE, vector = Icons.Filled.Star, onClick = { chipSaved = CHIP_MINE; view = "home"; sportPick = null; leaguePick = null }) }
                     if (showAll) item { MuiPill(stringResource(R.string.mui_all_events), view == "home" && chip == CHIP_ALL && sportPick == null, vector = Icons.Filled.Schedule,
@@ -1507,17 +1509,6 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
 
 /** A drop shadow in a logo's own shape, directly behind it (zero degrees, no offset), tinted black. */
 @Composable
-private fun MarkShadow(mask: android.graphics.Bitmap?, modifier: Modifier = Modifier) {
-    mask?.let {
-        androidx.compose.foundation.Image(
-            bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
-            alpha = 0.28f,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black, androidx.compose.ui.graphics.BlendMode.SrcIn),
-            modifier = modifier,
-        )
-    }
-}
-
 @Composable
 private fun MatchCardLeagueMark(
     league: League,
@@ -1535,25 +1526,40 @@ private fun MatchCardLeagueMark(
     val f = markFile
     if (f != null) {
         Box(modifier.size(size), contentAlignment = Alignment.Center) {
-            // A drop shadow in the mark's own shape, directly behind it (zero degrees, no offset). No disc, no square.
-            val shadow by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, f.absolutePath) { value = runCatching { CrestMasks.shadowForFile(ctx, f) }.getOrNull() }
-            MarkShadow(shadow, Modifier.fillMaxSize())
-            AsyncImage(
-                model = remember(f.absolutePath) {
-                    coil3.request.ImageRequest.Builder(ctx)
-                        .data(f)
-                        .allowHardware(true)
-                        .build()
-                },
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // The shadow is the mark itself, black and blurred, drawn at the same size in the same place,
+            // so it can only sit directly behind the mark.
+            val markBitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, f.absolutePath) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(f.path) }.getOrNull() }
+            }
+            val bmp = markBitmap
+            if (bmp != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black, androidx.compose.ui.graphics.BlendMode.SrcIn),
+                    alpha = 0.28f,
+                    modifier = Modifier.fillMaxSize().blur(3.dp),
+                )
+                androidx.compose.foundation.Image(
+                    bitmap = bmp.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     } else if (fallbackLogoUrl != null) {
         Box(modifier.size(size), contentAlignment = Alignment.Center) {
-            val shadow by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, fallbackLogoUrl) { value = runCatching { CrestMasks.shadow(ctx, fallbackLogoUrl) }.getOrNull() }
-            MarkShadow(shadow, Modifier.fillMaxSize())
+            // Same rule for the fallback logo: the shadow is its own symbol, black and blurred, at the same size.
+            val sym by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(MuiMarks.peek(fallbackLogoUrl), fallbackLogoUrl) {
+                if (value == null) value = MuiMarks.symbol(fallbackLogoUrl)
+            }
+            val s = sym
+            if (s != null && !MuiMarks.isRejected(s) && !MuiMarks.isFilled(s)) {
+                androidx.compose.foundation.Image(
+                    bitmap = s.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black, androidx.compose.ui.graphics.BlendMode.SrcIn),
+                    alpha = 0.28f,
+                    modifier = Modifier.fillMaxSize().blur(3.dp),
+                )
+            }
             MuiLeagueMark(fallbackLogoUrl, size, Modifier, fallbackText = league.short)
         }
     } else {

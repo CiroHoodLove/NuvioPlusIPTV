@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,7 +83,7 @@ import com.nuvio.tv.livetv.ui.LiveTvViewModel
 import com.nuvio.tv.livetv.ui.formatClock
 import kotlinx.coroutines.delay
 
-private enum class MuiPanel { NONE, CHANNELS, AUDIO }
+private enum class MuiPanel { NONE, CHANNELS, AUDIO, QUALITY }
 
 private class BarAction(
     val label: String, val icon: ImageVector, val tint: Color?, val showLabel: Boolean,
@@ -173,9 +174,23 @@ internal fun MuiPlayer(
     }
     val bellNone = stringResource(R.string.mui7_bell_none)
     val noLangs = stringResource(R.string.mui7_no_other_langs)
-    val actions = remember(channel?.key, isFavorite, audioLabel, pb.isPlaying, hasBackups, sportsChannel, upcomingShow?.startMs) {
+    // A video (a highlight or trailer), not a live channel: no EPG, no channel logo, no channel buttons,
+    // and the user picks the picture quality instead.
+    val isVideo = pb.channelKey?.startsWith("video:") == true
+    val actions = remember(channel?.key, isFavorite, audioLabel, pb.isPlaying, hasBackups, sportsChannel, upcomingShow?.startMs, isVideo) {
         buildList {
             add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit(true) })
+            if (isVideo) {
+                // Transport: 30 seconds back / play or pause / 30 seconds forward.
+                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false, gapBefore = true) { vm.playback.seekBy(-30_000L) })
+                add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
+                add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
+                add(BarAction(audioLabel?.take(9) ?: "Languages", Icons.Filled.Headphones, null, true) {
+                    if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
+                })
+                add(BarAction("Quality", Icons.Filled.Tune, null, true, qualityBefore = true) { panel = MuiPanel.QUALITY })
+                add(BarAction("More", Icons.Filled.MoreHoriz, null, false) { sheet = PlayerSheet.GEAR })
+            } else {
             add(BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS })
             add(BarAction("Favorite", if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (isFavorite) Mui.Star else null, true) {
                 channel?.let { vm.toggleFavorite(it) }
@@ -196,6 +211,7 @@ internal fun MuiPlayer(
             if (sportsChannel) add(BarAction("Sports", Icons.Filled.SportsSoccer, null, false) { onOpenSports() })
             add(BarAction("Recent channels", Icons.Filled.History, null, false) { sheet = PlayerSheet.QUICK })
             add(BarAction("More", Icons.Filled.MoreHoriz, null, false) { sheet = PlayerSheet.GEAR })
+            }
         }
     }
     val clock = remember(now / 60_000L, use24h) {
@@ -266,7 +282,7 @@ internal fun MuiPlayer(
         }
 
         val body: @Composable () -> Unit = {
-            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1, quality, barStyle == "full")
+            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1, quality, barStyle == "full", isVideo)
         }
         if (barVisible) {
             MuiText(clock, size = 17, weight = FontWeight.SemiBold, color = Color(0xFFBDBDC7),
@@ -331,6 +347,24 @@ internal fun MuiPlayer(
                     },
                 )
             }
+            MuiPanel.QUALITY -> {
+                val tracks = remember { vm.playback.videoTracks() }
+                val auto = remember { vm.playback.isVideoQualityAuto() }
+                MuiMenu(
+                    title = "Quality",
+                    subtitle = "Picture quality",
+                    onClose = { panel = MuiPanel.NONE },
+                    items = listOf(
+                        MuiItem("Auto", selected = auto) {
+                            vm.playback.pickVideoQuality(null); panel = MuiPanel.NONE
+                        }
+                    ) + tracks.map { t ->
+                        MuiItem(t.label, selected = !auto && t.selected) {
+                            vm.playback.pickVideoQuality(t); panel = MuiPanel.NONE
+                        }
+                    },
+                )
+            }
             MuiPanel.NONE -> Unit
         }
         sheet?.let { sh ->
@@ -363,17 +397,19 @@ private fun BarBody(
     option: Int,
     quality: String?,
     wide: Boolean,
+    isVideo: Boolean = false,
 ) {
     val list = channel?.let { programs[it.key] }
     val cur = list?.firstOrNull { now >= it.startMs && now < it.stopMs }
     val next = list?.firstOrNull { it.startMs >= now && it !== cur }
-    val title = pb.catchupTitle ?: cur?.title ?: "No guide for this channel"
+    // A video has no guide: its title is the video's own name, not "No guide for this channel".
+    val title = if (isVideo) channel?.name ?: "" else pb.catchupTitle ?: cur?.title ?: "No guide for this channel"
     if (wide) {
         // Full-width bar: channel + two guide lines on top, a line, then the buttons spread across.
         Column(Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
             Box(Modifier.padding(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 14.dp)) {
-                BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 56.dp, stacked = true)
+                BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 56.dp, stacked = true, isVideo = isVideo)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Mui.Line))
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp)) {
@@ -393,7 +429,7 @@ private fun BarBody(
         return
     }
     Column {
-        BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 60.dp, stacked = false)
+        BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 60.dp, stacked = false, isVideo = isVideo)
         Spacer(Modifier.height(16.dp))
         if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
         Spacer(Modifier.height(16.dp))
@@ -456,7 +492,13 @@ private fun BarHeader(
     use24h: Boolean,
     logoSize: androidx.compose.ui.unit.Dp,
     stacked: Boolean,
+    isVideo: Boolean = false,
 ) {
+    if (isVideo) {
+        // A video, not a live channel: just its title. No channel logo, no EPG, no LIVE / NEXT.
+        MuiText(title, size = 26, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        return
+    }
     val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
     val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
     // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,

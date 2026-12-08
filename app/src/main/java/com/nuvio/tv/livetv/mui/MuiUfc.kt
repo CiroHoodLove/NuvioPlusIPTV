@@ -177,7 +177,7 @@ internal fun MuiUfcPage(
                             val sub = listOfNotNull(next.subtitle, next.note).filter { it.isNotBlank() }.joinToString(" · ")
                             if (sub.isNotEmpty()) MuiText(sub, size = 17, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                             Spacer(Modifier.height(14.dp))
-                            MuiPill("Watch", false, vector = Icons.Filled.PlayArrow, onClick = {
+                            MuiPill("Watch", false, vector = Icons.Filled.PlayArrow, off = Color.White, offFg = Color.Black, focusBg = Mui.accent, onClick = {
                                 if (watchable != null) onWatch(next, watchable) else onOpen(next)
                             })
                         }
@@ -339,7 +339,7 @@ internal fun MuiUfcEventPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val best = channels.firstOrNull()
                     if (ev.state != GameState.POST) {
-                        MuiPill("Watch", false, requester = first, vector = Icons.Filled.Tv, onClick = {
+                        MuiPill("Watch", false, requester = first, vector = Icons.Filled.Tv, off = Color.White, offFg = Color.Black, focusBg = Mui.accent, onClick = {
                             if (best != null) onWatch(best) else LiveTvNotice.show("None of your channels show this yet")
                         })
                     }
