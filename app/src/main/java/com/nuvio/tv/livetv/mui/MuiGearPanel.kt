@@ -31,8 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -72,7 +75,11 @@ internal fun MuiSidePanel(
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = body)
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    // Room for the top row's focus ring, which is drawn outside its tile and would be cut by the top of the scroller.
+                    Spacer(Modifier.height(6.dp))
+                    body()
+                }
             }
         }
     }
@@ -110,9 +117,20 @@ internal fun MuiGearButton(
     hint: String? = null,
     onClick: () -> Unit,
 ) {
-    MuiFocusBox(modifier, shape = RoundedCornerShape(16.dp), scale = 1f, ring = false, fill = Mui.Focus, onClick = onClick) { _ ->
+    MuiFocusBox(modifier, shape = RoundedCornerShape(16.dp), scale = 1f, ring = false, fill = Mui.Focus, onClick = onClick) { focused ->
+        val accent = Mui.accent
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mui.Raised.copy(alpha = 0.7f)).padding(horizontal = 14.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Mui.Raised.copy(alpha = 0.7f))
+                .drawBehind {
+                    // The cursor, like a focused channel in the channel list: a bold accent bar at the row's left edge.
+                    if (focused) {
+                        drawRoundRect(
+                            accent, Offset(0f, size.height * 0.18f), Size(5.dp.toPx(), size.height * 0.64f),
+                            androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        )
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, null, tint = Mui.accent, modifier = Modifier.size(22.dp))
