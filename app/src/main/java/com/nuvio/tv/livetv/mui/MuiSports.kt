@@ -1437,6 +1437,9 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
     val follows by vm.follows.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     var league by remember { mutableStateOf<League?>(null) }
+    // One country or continent open at a time in the follow list, so the list stays short. It stays open when you
+    // go into a league's teams and come back.
+    var openCountry by remember { mutableStateOf<String?>(null) }
     val l = league
     if (l == null) {
         val order = remember(settings) { SportsCatalog.sportsOrder(settings) }
@@ -1455,24 +1458,31 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
             items = buildList {
                 groups.forEach { (sport, leagues) ->
                     add(MuiItem(sport.label, header = true, icon = sportVector(sport)))
-                    // Top leagues first (priority order), men's and women's apart, the rest by country with its flag.
+                    // Top leagues first (priority order), men's and women's apart, the rest one row per country.
                     val men = leagues.filter { !it.women }
                     val top = if (sport == Sport.FOOTBALL) MuiTopFootball.mapNotNull { id -> men.firstOrNull { it.id == id } } else emptyList()
                     top.forEach { add(leagueItem(it)) }
-                    fun byCountry(list: List<League>) {
+                    // Football: one row per country or continent, tap it to see its competitions. The top leagues above stay put.
+                    fun byCountry(list: List<League>, prefix: String) {
                         list.groupBy { leagueOrigin(it).key }
                             .toList().sortedWith(compareBy({ MuiCountryRank(it.first) }, { leagueOrigin(it.second.first()).label }))
-                            .forEach { (_, ls) ->
+                            .forEach { (key, ls) ->
                                 val o = leagueOrigin(ls.first())
-                                if (o.label.isNotEmpty() && sport == Sport.FOOTBALL) add(MuiItem(o.label, header = true, flag = o.flag ?: ""))
-                                ls.forEach { add(leagueItem(it)) }
+                                if (sport == Sport.FOOTBALL && o.label.isNotEmpty()) {
+                                    val rowKey = "$prefix:$key"
+                                    val open = openCountry == rowKey
+                                    add(MuiItem(o.label, hint = if (ls.size == 1) "1 competition" else "${ls.size} competitions", flag = o.flag ?: "") { openCountry = if (open) null else rowKey })
+                                    if (open) ls.forEach { add(leagueItem(it)) }
+                                } else {
+                                    ls.forEach { add(leagueItem(it)) }
+                                }
                             }
                     }
-                    byCountry(men.filter { it !in top })
+                    byCountry(men.filter { it !in top }, "m")
                     val women = leagues.filter { it.women }
                     if (women.isNotEmpty()) {
                         add(MuiItem("Women's competitions", header = true, icon = sportVector(sport)))
-                        byCountry(women)
+                        byCountry(women, "w")
                     }
                 }
             },
