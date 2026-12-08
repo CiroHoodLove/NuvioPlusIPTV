@@ -438,10 +438,12 @@ private fun fitBar(actions: List<BarAction>, option: Int, hasQuality: Boolean, a
 }
 
 /**
- * The top of the info bar, in three fixed slots (30% / 46% / 24% of the width, like the design):
+ * The top of the info bar. The wide bar keeps three fixed slots (30% / 46% / 24% of the width, like the design):
  * the channel on the left, LIVE and NEXT in the middle, the guide times of what is on on the right.
- * The slots never change size, so the middle block stays exactly where it is whatever the title
- * says: a long title is cut with "…" inside its own slot instead of moving or growing the block.
+ * The info bar instead puts LIVE and NEXT on the middle of the bar itself: the start time is pushed left of
+ * the tag, the title runs right of it, and the guide times sit at the far right of each line.
+ * The slots never change size, so the middle stays exactly where it is whatever the title says: a long title
+ * is cut with "…" inside its own space instead of moving or growing the block.
  */
 @Composable
 private fun BarHeader(
@@ -455,40 +457,49 @@ private fun BarHeader(
     logoSize: androidx.compose.ui.unit.Dp,
     stacked: Boolean,
 ) {
-    // The bar is split down the middle. The left half is only the channel (logo and name). Everything about the
-    // programme starts on the middle line: the time, then LIVE / NEXT, then the title (the title is what gets cut).
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
+    val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
+    // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,
+    // only the title next to it is.
+    val tw = timeWidth(listOf(curTime, nextTime, if (use24h) "00:00" else "12:59 PM"), if (stacked) 17 else 19)
+    // The guide (EPG) of what is on: when it started and ends, and how long is left.
+    val guide1 = if (cur != null && pb.catchupTitle == null) stringResource(R.string.mui8_ends_at, formatClock(cur.startMs, use24h), formatClock(cur.stopMs, use24h)) else null
+    val guide2 = if (cur != null && pb.catchupTitle == null) stringResource(R.string.mui8_min_left, ((cur.stopMs - now) / 60_000L).coerceAtLeast(0L).toInt()) else null
+    if (stacked) {
+        // The bar is split down the middle. The left half is only the channel (logo and name). Everything about the
+        // programme starts on the middle line: the time, then LIVE / NEXT, then the title (the title is what gets cut).
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                MuiLogo(channel?.logo, logoSize, name = channel?.name)
+                Spacer(Modifier.width(18.dp))
+                ChannelName(channel, Modifier.weight(1f, fill = false))
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    StackedLine(curTime, live = true, title = title, dim = false, timeWidth = tw)
+                    if (next != null) StackedLine(nextTime, live = false, title = next.title, dim = true, timeWidth = tw)
+                }
+                if (guide1 != null) {
+                    Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
+                        MuiText(guide1, size = 17, weight = FontWeight.SemiBold, maxLines = 1)
+                        if (guide2 != null) MuiText(guide2, size = 15, color = Mui.Dim, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                    }
+                }
+            }
+        }
+        return
+    }
+    // LIVE / NEXT sit on the middle of the bar, not where the programme block starts. The channel is overlaid on
+    // the left, capped so a long name never runs under the start time (which now sits left of the middle).
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null, timeWidth = tw, guide = guide1)
+            if (next != null) InlineLine(nextTime, live = false, title = next.title, dim = true, showTag = true, timeWidth = tw, guide = guide2)
+        }
+        Row(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.30f), verticalAlignment = Alignment.CenterVertically) {
             MuiLogo(channel?.logo, logoSize, name = channel?.name)
             Spacer(Modifier.width(18.dp))
             ChannelName(channel, Modifier.weight(1f, fill = false))
-        }
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                val curTime = cur?.let { formatClock(it.startMs, use24h) } ?: ""
-                val nextTime = next?.let { formatClock(it.startMs, use24h) } ?: ""
-                // The time column is as wide as the widest time ("12:59 PM") really is at this size: a time is never cut,
-                // only the title next to it is.
-                val tw = timeWidth(listOf(curTime, nextTime, if (use24h) "00:00" else "12:59 PM"), if (stacked) 17 else 19)
-                if (stacked) {
-                    StackedLine(curTime, live = true, title = title, dim = false, timeWidth = tw)
-                    if (next != null) StackedLine(nextTime, live = false, title = next.title, dim = true, timeWidth = tw)
-                } else {
-                    InlineLine(curTime, live = true, title = title, dim = false, showTag = pb.catchupTitle == null, timeWidth = tw)
-                    if (next != null) InlineLine(nextTime, live = false, title = next.title, dim = true, showTag = true, timeWidth = tw)
-                }
-            }
-            // The guide (EPG) of what is on: when it started and ends, and how long is left (only as wide as it needs).
-            if (cur != null && pb.catchupTitle == null) {
-                Column(Modifier.padding(start = 16.dp), horizontalAlignment = Alignment.End) {
-                    MuiText(
-                        stringResource(R.string.mui8_ends_at, formatClock(cur.startMs, use24h), formatClock(cur.stopMs, use24h)),
-                        size = 17, weight = FontWeight.SemiBold, maxLines = 1,
-                    )
-                    val left = ((cur.stopMs - now) / 60_000L).coerceAtLeast(0L).toInt()
-                    MuiText(stringResource(R.string.mui8_min_left, left), size = 15, color = Mui.Dim, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
-                }
-            }
         }
     }
 }
@@ -518,12 +529,22 @@ private fun timeWidth(samples: List<String>, size: Int): androidx.compose.ui.uni
 }
 
 @Composable
-private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean, timeWidth: androidx.compose.ui.unit.Dp) {
-    // Time, then LIVE (or NEXT), then the title: left aligned in the middle slot, the title takes what is left.
+private fun InlineLine(time: String, live: Boolean, title: String, dim: Boolean, showTag: Boolean, timeWidth: androidx.compose.ui.unit.Dp, guide: String?) {
+    // LIVE (or NEXT) sits on the middle of the bar: the time is pushed left of it, the title runs right of it and
+    // the guide times sit at the far right. The two sides of the tag are the same width, so the tag stays on the
+    // middle whatever the title says (the title is what gets cut).
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, maxLines = 1, modifier = Modifier.width(timeWidth))
-        Box(Modifier.width(66.dp)) { if (showTag) { if (live) MuiLiveTag() else MuiNextTag() } }
-        MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            MuiText(time, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, maxLines = 1, modifier = Modifier.width(timeWidth))
+        }
+        Box(Modifier.width(66.dp), contentAlignment = Alignment.Center) { if (showTag) { if (live) MuiLiveTag() else MuiNextTag() } }
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            MuiText(title, size = 19, weight = FontWeight.SemiBold, color = if (dim) Mui.Dim else Mui.Text, modifier = Modifier.weight(1f))
+            if (guide != null) {
+                Spacer(Modifier.width(16.dp))
+                MuiText(guide, size = if (live) 17 else 15, weight = if (live) FontWeight.SemiBold else FontWeight.Normal, color = if (live) Mui.Text else Mui.Dim, maxLines = 1)
+            }
+        }
     }
 }
 
