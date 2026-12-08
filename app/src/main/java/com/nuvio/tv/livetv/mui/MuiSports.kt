@@ -91,6 +91,7 @@ import com.nuvio.tv.livetv.sports.SportsLookPrefs
 import com.nuvio.tv.livetv.sports.SportsPosters
 import com.nuvio.tv.livetv.sports.SportsRows
 import com.nuvio.tv.livetv.sports.SportsLogoImage
+import com.nuvio.tv.livetv.sports.SportsMatchMarks
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -300,7 +301,8 @@ internal fun MuiSportsScreen(
                 "ufc" -> {
                     val ufcEvents = remember(events, known) { (known + events).distinctBy { it.id } }
                     val open = ufcEvent
-                    if (open == null) MuiUfcPage(vm, ufcEvents, now, use24h, onOpen = { ufcEvent = it }, onWatch = { ev, m -> watch(ev, m) })
+                    if (open == null) MuiUfcPage(vm, ufcEvents, now, use24h, onOpen = { ufcEvent = it }, onWatch = { ev, m -> watch(ev, m) },
+                        onPlayClip = { clip -> SportsLaunch.openedFromSports(clip.id); vm.playReplay(com.nuvio.tv.livetv.sports.SportsVideos.match(clip.asVideo())) { onOpenLive() } })
                     else MuiUfcEventPage(vm, open, use24h, onBack = { ufcEvent = null },
                         onWatch = { m -> watch(open, m) },
                         onWatchHighlight = { m -> SportsLaunch.openedFromSports(open.id); vm.playReplay(m) { onOpenLive() } })
@@ -317,6 +319,7 @@ internal fun MuiSportsScreen(
                             onLeague = { l -> chipSaved = CHIP_ALL; sportPick = l.sport.name; leaguePick = l.id },
                             onMoveLeague = { moveLeague = it })
                         else -> Sections(d, matches, now, use24h, settings.hideScores, problem,
+                            highlights = { l -> HighlightsRow(l) { clip -> SportsLaunch.openedFromSports(clip.id); vm.playReplay(com.nuvio.tv.livetv.sports.SportsVideos.match(clip.asVideo())) { onOpenLive() } } },
                             reminders = remember(follows) { follows.reminders.mapTo(HashSet()) { it.eventId } },
                             allEvents = events, dayRange = dayRange,
                             onOpen = { drawer = it },
@@ -730,6 +733,8 @@ private fun Sections(
     onLeague: (League) -> Unit,
     onSeeAll: () -> Unit,
     onTable: (String) -> Unit,
+    /** The "Highlights & Recaps" row of a league (see HighlightsRow); drawn for a picked league or sport. */
+    highlights: @Composable (League?) -> Unit = {},
 ) {
     val leagueObj = d.league?.let { SportsCatalog.league(it) }
     val pickedSport = leagueObj?.sport ?: Sport.values().firstOrNull { it.name == d.allSport }
@@ -794,6 +799,11 @@ private fun Sections(
                     }
                 }
             }
+        }
+        // A sport or league page also carries its highlights and recaps: the picked league's, or the sport's busiest one.
+        if (leagueObj != null || pickedSport != null) item(key = "highlights") {
+            val rowLeague = leagueObj ?: allEvents.firstOrNull { e -> SportsCatalog.league(e.leagueId)?.sport == pickedSport }?.let { SportsCatalog.league(it.leagueId) }
+            highlights(rowLeague)
         }
         if (leagueObj == null && !circles && d.sportLeagues.isNotEmpty()) item(key = "leagues") {
             Column {
@@ -963,10 +973,16 @@ internal fun MuiMatchCard(
                 } else if (focused && ModernPrefs.cardGradient && ModernPrefs.scaleOn) MeshGlow(c1, c2)
                 if (ev.state == GameState.LIVE) MuiLiveTag(Modifier.align(Alignment.TopStart).padding(ch * 0.07f), pill = true)
                 if (reminded) Icon(Icons.Filled.NotificationsActive, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(ch * 0.07f).size(ch * 0.14f))
-                // The league mark: white, symbol only, centred 17% down, 15% of the card's height.
-                val markSize = ch * 0.15f
-                if (logo != null) MuiLeagueMark(logo, markSize, Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - markSize / 2f), fallbackText = league?.short)
-                else if (league != null) MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - 9.dp))
+                // The league mark: symbol-only match-card PNG, centred 17% down, 19% of the card's height.
+                val markSize = ch * 0.19f
+                val markMod = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - markSize / 2f)
+                if (league != null && SportsMatchMarks.hasSpec(league.id)) {
+                    MatchCardLeagueMark(league, logo, markSize, markMod)
+                } else if (logo != null) {
+                    MuiLeagueMark(logo, markSize, markMod, fallbackText = league?.short)
+                } else if (league != null) {
+                    MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = Modifier.align(Alignment.TopCenter).offset(y = ch * 0.17f - 9.dp))
+                }
                 if (showImage) Unit
                 else if (crests) {
                     // Both crests: centres at 25% and 75% of the width, 54% down, 52% of the height (over the darker half).
@@ -1213,7 +1229,13 @@ private fun MuiMatchDrawer(
                                     Modifier.clip(RoundedCornerShape(50)).background(Color(0xCC000000)).padding(horizontal = 14.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (logo != null) { MuiLeagueMark(logo, 20.dp); Spacer(Modifier.width(8.dp)) }
+                                    if (league != null && SportsMatchMarks.hasSpec(league.id)) {
+                                        MatchCardLeagueMark(league, logo, 22.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                    } else if (logo != null) {
+                                        MuiLeagueMark(logo, 20.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
                                     MuiText(league?.name ?: "", size = 17, weight = FontWeight.SemiBold)
                                 }
                             }
@@ -1470,4 +1492,38 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
             }
         },
     )
+}
+
+@Composable
+private fun MatchCardLeagueMark(
+    league: League,
+    fallbackLogoUrl: String?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val ctx = LocalContext.current
+    LaunchedEffect(league.id) {
+        SportsMatchMarks.preload(ctx, listOf(league.id))
+    }
+    val markFile by produceState(SportsMatchMarks.peekFile(ctx, league.id), league.id) {
+        if (value == null) value = SportsMatchMarks.getOrBuild(ctx, league.id)
+    }
+    val f = markFile
+    if (f != null) {
+        AsyncImage(
+            model = remember(f.absolutePath) {
+                coil3.request.ImageRequest.Builder(ctx)
+                    .data(f)
+                    .allowHardware(true)
+                    .build()
+            },
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = modifier.size(size),
+        )
+    } else if (fallbackLogoUrl != null) {
+        MuiLeagueMark(fallbackLogoUrl, size, modifier, fallbackText = league.short)
+    } else {
+        MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = modifier)
+    }
 }

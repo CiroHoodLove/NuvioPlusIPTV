@@ -124,10 +124,12 @@ internal fun MuiPlayer(
         com.nuvio.tv.livetv.sports.SportsPosters.paused = true
         com.nuvio.tv.livetv.sports.SportsLogoResolver.paused = true
         com.nuvio.tv.livetv.sports.SportsUfcHeadshots.paused = true
+        com.nuvio.tv.core.image.PlaybackDecodeGate.playing = true
         onDispose {
             com.nuvio.tv.livetv.sports.SportsPosters.paused = false
             com.nuvio.tv.livetv.sports.SportsLogoResolver.paused = false
             com.nuvio.tv.livetv.sports.SportsUfcHeadshots.paused = false
+            com.nuvio.tv.core.image.PlaybackDecodeGate.playing = false
         }
     }
 

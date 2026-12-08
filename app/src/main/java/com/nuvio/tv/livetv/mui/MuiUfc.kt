@@ -124,8 +124,10 @@ internal fun MuiUfcPage(
     use24h: Boolean,
     onOpen: (SportsEvent) -> Unit,
     onWatch: (SportsEvent, ChannelMatch) -> Unit,
+    onPlayClip: (com.nuvio.tv.livetv.sports.SportsHighlights.Clip) -> Unit = {},
 ) {
     val matches by vm.matches.collectAsStateWithLifecycle()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ufc = remember(events) { events.filter { it.leagueId == UFC_LEAGUE_ID }.distinctBy { it.id } }
     val upcoming = remember(ufc, now / 600_000L) { ufc.filter { it.state != GameState.POST }.sortedBy { it.startMs } }
     val past = remember(ufc) { ufc.filter { it.state == GameState.POST }.sortedByDescending { it.startMs } }
@@ -135,11 +137,10 @@ internal fun MuiUfcPage(
     val dayFmt = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
     val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val next = upcoming.firstOrNull()
-    // A trailer per upcoming event (past ones: highlights): TheSportsDB's own video when it has one, else the YouTube
-    // search for that event's official trailer (opens the YouTube app), so the row is never missing.
+    // A trailer per upcoming event (past ones: highlights). Its video is TheSportsDB's own when it has one, else the matching
+    // upload of the official UFC channel (its public feed, matched by card number or the two main-event surnames). It always
+    // plays in the Nuvio player. With no video at all the card stays, as the UFC gradient, and says so when it is picked.
     val trailers = remember(shown) { shown.take(8) }
-    fun trailerUrl(ev: SportsEvent, art: EventArt?): String = art?.video
-        ?: ("https://www.youtube.com/results?search_query=" + Uri.encode("UFC " + shortName(ev.title) + " " + (if (ev.state == GameState.POST) "highlights" else "official trailer")))
     val league = remember { SportsCatalog.league(UFC_LEAGUE_ID) }
     val base = officialLeagueColor(league)
 
@@ -182,6 +183,7 @@ internal fun MuiUfcPage(
                 }
             }
         }
+        item(key = "ufc-highlights") { HighlightsRow(league, onPlayClip) }
         if (trailers.isNotEmpty()) {
             item(key = "trailers-title") { MuiText("Trailers and highlights", size = 24, strong = true) }
             item(key = "trailers") {
@@ -191,10 +193,12 @@ internal fun MuiUfcPage(
                         val image = art?.thumb ?: art?.fanart ?: art?.banner ?: art?.poster
                         Column(Modifier.width(218.dp)) {
                             MuiFocusBox(Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(16.dp), scale = 1f, glow = true, onClick = {
-                                val url: String? = trailerUrl(ev, art)
-                                if (url != null) {
-                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                        .onFailure { LiveTvNotice.show("No app on this TV can open the trailer") }
+                                scope.launch {
+                                    val own = art?.video?.takeIf { it.isNotBlank() }
+                                    val clip = if (own != null) {
+                                        com.nuvio.tv.livetv.sports.SportsHighlights.Clip("tsdb:${ev.id}", shortName(ev.title), com.nuvio.tv.livetv.sports.SportsHighlights.kindOf(shortName(ev.title) + if (ev.state == GameState.POST) " highlights" else " trailer"), null, null, own, "UFC", ev.startMs)
+                                    } else league?.let { runCatching { com.nuvio.tv.livetv.sports.SportsHighlights.forEvent(it, ev) }.getOrNull() }
+                                    if (clip != null) onPlayClip(clip) else LiveTvNotice.show("No video for this event yet")
                                 }
                             }) { _ ->
                                 Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Mui.Raised)) {
