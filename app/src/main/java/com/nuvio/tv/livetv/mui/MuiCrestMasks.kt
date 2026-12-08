@@ -128,7 +128,7 @@ internal object CrestMasks {
             withContext(Dispatchers.Default) {
                 val f = File(ctx.cacheDir, "crest_shadow_$key.png")
                 val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
-                val bmp = (disk ?: makeShadow(ctx, url, f))?.let { toAlpha8(it) }
+                val bmp = (disk ?: makeShadow(working(ctx, url), f))?.let { toAlpha8(it) }
                 bmp?.also { shadows.put(key, it) }
             }
         }
@@ -147,10 +147,32 @@ internal object CrestMasks {
         return out
     }
 
-    private suspend fun makeShadow(ctx: Context, url: String, file: File): Bitmap? {
-        val src = working(ctx, url) ?: return null
+    /** A league mark file's alpha, blurred: the same shadow as [shadow], but built from a local PNG file, not a URL. */
+    suspend fun shadowForFile(ctx: Context, file: File): Bitmap? {
+        val key = hash(file.absolutePath)
+        shadows.get(key)?.let { return it }
+        return workers.withPermit {
+            shadows.get(key)?.let { return@withPermit it }
+            withContext(Dispatchers.Default) {
+                val f = File(ctx.cacheDir, "mark_shadow_$key.png")
+                val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
+                val bmp = (disk ?: makeShadow(decode128(file), f))?.let { toAlpha8(it) }
+                bmp?.also { shadows.put(key, it) }
+            }
+        }
+    }
+
+    /** A mark PNG decoded to a readable 128 x 128 ARGB bitmap, or null. */
+    private fun decode128(file: File): Bitmap? {
+        val decoded = android.graphics.BitmapFactory.decodeFile(file.path) ?: return null
+        val argb = if (decoded.config == Bitmap.Config.ARGB_8888) decoded else decoded.copy(Bitmap.Config.ARGB_8888, false)
+        return if (argb.width == N && argb.height == N) argb else Bitmap.createScaledBitmap(argb, N, N, true)
+    }
+
+    private suspend fun makeShadow(src: Bitmap?, file: File): Bitmap? {
+        val s = src ?: return null
         val px = IntArray(N * N)
-        src.getPixels(px, 0, N, 0, 0, N, N)
+        s.getPixels(px, 0, N, 0, 0, N, N)
         var a = FloatArray(N * N) { (px[it] ushr 24 and 0xFF) / 255f }
         // Three box blurs of radius 3 make a soft, round falloff that follows the crest's own shape.
         repeat(3) { a = boxBlur(a, 3) }

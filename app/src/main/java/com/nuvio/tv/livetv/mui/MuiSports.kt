@@ -1495,6 +1495,19 @@ private fun MuiFollow(vm: SportsViewModel, onClose: () -> Unit) {
     )
 }
 
+/** A drop shadow in a logo's own shape, directly behind it (zero degrees, no offset), tinted black. */
+@Composable
+private fun MarkShadow(mask: android.graphics.Bitmap?, modifier: Modifier = Modifier) {
+    mask?.let {
+        androidx.compose.foundation.Image(
+            bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
+            alpha = 0.28f,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black, androidx.compose.ui.graphics.BlendMode.SrcIn),
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 private fun MatchCardLeagueMark(
     league: League,
@@ -1511,19 +1524,28 @@ private fun MatchCardLeagueMark(
     }
     val f = markFile
     if (f != null) {
-        AsyncImage(
-            model = remember(f.absolutePath) {
-                coil3.request.ImageRequest.Builder(ctx)
-                    .data(f)
-                    .allowHardware(true)
-                    .build()
-            },
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = modifier.size(size),
-        )
+        Box(modifier.size(size), contentAlignment = Alignment.Center) {
+            // A drop shadow in the mark's own shape, directly behind it (zero degrees, no offset). No disc, no square.
+            val shadow by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, f.absolutePath) { value = runCatching { CrestMasks.shadowForFile(ctx, f) }.getOrNull() }
+            MarkShadow(shadow, Modifier.fillMaxSize())
+            AsyncImage(
+                model = remember(f.absolutePath) {
+                    coil3.request.ImageRequest.Builder(ctx)
+                        .data(f)
+                        .allowHardware(true)
+                        .build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     } else if (fallbackLogoUrl != null) {
-        MuiLeagueMark(fallbackLogoUrl, size, modifier, fallbackText = league.short)
+        Box(modifier.size(size), contentAlignment = Alignment.Center) {
+            val shadow by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, fallbackLogoUrl) { value = runCatching { CrestMasks.shadow(ctx, fallbackLogoUrl) }.getOrNull() }
+            MarkShadow(shadow, Modifier.fillMaxSize())
+            MuiLeagueMark(fallbackLogoUrl, size, Modifier, fallbackText = league.short)
+        }
     } else {
         MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = modifier)
     }
