@@ -101,9 +101,6 @@ class LiveTvPlaybackController @Inject constructor(
     private var _player: ExoPlayer? = null
     val player: ExoPlayer? get() = _player
 
-    /** The channel now playing, including a synthetic video channel (a highlight), or null. */
-    val playingChannel: LiveChannel? get() = currentChannel
-
     private val _state = MutableStateFlow(LivePlaybackState())
     val state: StateFlow<LivePlaybackState> = _state.asStateFlow()
 
