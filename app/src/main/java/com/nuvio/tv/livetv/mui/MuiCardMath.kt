@@ -49,13 +49,13 @@ class CardCfg(
 object CardLook {
     const val CMIN = 0.12
 
-    // Crests are 0.44 of the card height on the gradient and 0.42 on the others, their centres at 24% and 76% of the width
-    // (spread 0.52: 50% -/+ 26%), so the score in the middle and the league mark on top have room.
+    // Crests are 0.58 of the card height on all styles, their centres at 27% and 73% of the width
+    // (spread 0.46: 50% -/+ 23%), so the score in the middle and the league mark on top have room.
     fun cfg(style: CardStyle): CardCfg = when (style) {
-        CardStyle.GRADIENT -> CardCfg(vivid = 1.30, lmin = 0.35, lmax = 0.70, crest = 0.44, cgap = 0.52, halo = 0.30)
-        CardStyle.SPLIT -> CardCfg(vivid = 1.20, lmin = 0.42, lmax = 0.63, crest = 0.42, cgap = 0.52, halo = 0.26, shade = 0.21, shadeAngle = 210.0)
-        CardStyle.GHOST -> CardCfg(vivid = 1.24, lmin = 0.42, lmax = 0.63, crest = 0.42, cgap = 0.52, halo = 0.26, shade = 0.17, ghostOp = 0.10, ghostSize = 1.3, ghostX = -28.0, ribbon = 0.22)
-        CardStyle.STUDIO -> CardCfg(vivid = 1.08, lmin = 0.42, lmax = 0.64, crest = 0.42, cgap = 0.52, halo = 0.40, boltW = 2.1, boost = 0.20, beam = 0.11)
+        CardStyle.GRADIENT -> CardCfg(vivid = 1.30, lmin = 0.35, lmax = 0.70, crest = 0.58, cgap = 0.46, halo = 0.30)
+        CardStyle.SPLIT -> CardCfg(vivid = 1.20, lmin = 0.42, lmax = 0.63, crest = 0.58, cgap = 0.46, halo = 0.26, shade = 0.21, shadeAngle = 210.0)
+        CardStyle.GHOST -> CardCfg(vivid = 1.24, lmin = 0.42, lmax = 0.63, crest = 0.58, cgap = 0.46, halo = 0.26, shade = 0.17, ghostOp = 0.10, ghostSize = 1.3, ghostX = -28.0, ribbon = 0.22)
+        CardStyle.STUDIO -> CardCfg(vivid = 1.08, lmin = 0.42, lmax = 0.64, crest = 0.58, cgap = 0.46, halo = 0.40, boltW = 2.1, boost = 0.20, beam = 0.11)
     }
 }
 
