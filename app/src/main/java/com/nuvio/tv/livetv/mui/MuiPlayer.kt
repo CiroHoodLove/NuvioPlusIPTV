@@ -8,9 +8,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,6 +48,7 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,17 +71,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.livetv.modern.ModernPrefs
 import com.nuvio.tv.livetv.model.EpgProgram
 import com.nuvio.tv.livetv.model.LiveChannel
 import com.nuvio.tv.livetv.player.LivePlaybackState
+import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import com.nuvio.tv.livetv.record.LiveTvNotice
 import com.nuvio.tv.livetv.ui.LiveTvViewModel
 import com.nuvio.tv.livetv.ui.formatClock
@@ -98,6 +105,7 @@ private class BarAction(
  * Full screen. One screen, one set of rules:
  *   - the info bar shows when you arrive, on any key, and goes away by itself after a few seconds
  *   - Up / Down: previous / next channel          Left / Right: move through the bar's buttons
+ *   - A video instead: Up focuses the progress bar, Left / Right scrub 10 s, drag jumps to a spot
  *   - OK on a button: do it                        OK with the bar showing and nothing picked: hide the bar
  *   - OK with the bar hidden: back to the channel list, on this channel          Back: same
  * Bar styles (Settings > Live TV > Look): Fade (fades in and out, the only animated one), Panel, Full width.
@@ -138,6 +146,9 @@ internal fun MuiPlayer(
     var barVisible by remember { mutableStateOf(true) }
     var barTick by remember { mutableIntStateOf(0) }
     var option by remember { mutableIntStateOf(-1) }
+    // Video scrub bar: Up focuses the progress bar, Left / Right move through the video, drag jumps to a spot.
+    var scrubFocused by remember { mutableStateOf(false) }
+    var scrubPreviewMs by remember { mutableStateOf<Long?>(null) }
     var panel by remember { mutableStateOf(MuiPanel.NONE) }
     // The player's other sheets (more options, subtitles, backups, recent channels...): see MuiPlayerPanels.
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
@@ -150,6 +161,8 @@ internal fun MuiPlayer(
             delay(4_500)
             barVisible = false
             option = -1
+            scrubFocused = false
+            scrubPreviewMs = null
         }
     }
     LaunchedEffect(anyPanel, menuOpen) {
@@ -181,14 +194,16 @@ internal fun MuiPlayer(
         buildList {
             add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit(true) })
             if (isVideo) {
-                // Transport: 30 seconds back / play or pause / 30 seconds forward.
-                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false, gapBefore = true) { vm.playback.seekBy(-30_000L) })
-                add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
-                add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
+                // Exact same bar as live TV, adapted: left group is Back, Languages,
+                // quality pill and Quality; the gap puts the transport (30 back,
+                // pause, 30 forward) and More on the right, like live TV.
                 add(BarAction(audioLabel?.take(9) ?: "Languages", Icons.Filled.Headphones, null, true) {
                     if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
                 })
                 add(BarAction("Quality", Icons.Filled.Tune, null, true, qualityBefore = true) { panel = MuiPanel.QUALITY })
+                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false, gapBefore = true) { vm.playback.seekBy(-30_000L) })
+                add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
+                add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
                 add(BarAction("More", Icons.Filled.MoreHoriz, null, false) { sheet = PlayerSheet.GEAR })
             } else {
             add(BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS })
@@ -219,6 +234,35 @@ internal fun MuiPlayer(
     }
     val quality = qualityLabel(pb.videoHeight)
 
+    // The video progress bar moves while the bar is showing: the screen's clock only ticks every 30 s.
+    var scrubTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(barVisible, isVideo) {
+        while (barVisible && isVideo) { delay(1_000); scrubTick++ }
+    }
+    val videoTl = remember(scrubTick, isVideo, pb.isPlaying) {
+        if (isVideo) vm.playback.ownTimelineNow() else null
+    }
+
+    /** Move through the video by [deltaMs] from the spot now showing (what the user just scrubbed to, else live). */
+    fun scrubBy(deltaMs: Long) {
+        val tl = vm.playback.ownTimelineNow() ?: return
+        val next = ((scrubPreviewMs ?: tl.positionMs) + deltaMs).coerceIn(0L, tl.durationMs)
+        scrubPreviewMs = next
+        vm.playback.seekToMs(next)
+        barTick++
+    }
+
+    /** Jump to a spot in the video from a fraction of its length (dragging the bar). */
+    val onScrubFraction: (Float) -> Unit = { f ->
+        val tl = vm.playback.ownTimelineNow()
+        if (tl != null) {
+            val ms = (f * tl.durationMs).toLong().coerceIn(0L, tl.durationMs)
+            scrubPreviewMs = ms
+            vm.playback.seekToMs(ms)
+            barTick++
+        }
+    }
+
     fun zap(delta: Int) {
         val list = vm.zapList()
         if (list.isEmpty()) return
@@ -227,9 +271,10 @@ internal fun MuiPlayer(
         vm.preview(next)
     }
 
-    // Back: hides the info bar at once when it is showing; Back again (bar hidden) leaves full screen.
+    // Back: leaves the scrub bar first when it is focused, then hides the info bar, then leaves full screen.
     BackHandler(enabled = !anyPanel) {
-        if (barVisible) { barVisible = false; option = -1 } else onExit(true)
+        if (scrubFocused) { scrubFocused = false; scrubPreviewMs = null; barTick++ }
+        else if (barVisible) { barVisible = false; option = -1 } else onExit(true)
     }
 
     val keyRepeat = remember { MuiKeyRepeat() }
@@ -245,19 +290,34 @@ internal fun MuiPlayer(
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                 val repeat = keyRepeat.isRepeat(code)
                 when (code) {
-                    Key.DirectionUp, Key.ChannelUp -> { zap(-1); barTick++ }
-                    Key.DirectionDown, Key.ChannelDown -> { zap(1); barTick++ }
+                    Key.DirectionUp, Key.ChannelUp -> {
+                        // A video has no channels to zap to: Up focuses its progress bar instead.
+                        if (isVideo) { barTick++; if (videoTl != null) scrubFocused = true }
+                        else { zap(-1); barTick++ }
+                    }
+                    Key.DirectionDown, Key.ChannelDown -> {
+                        if (isVideo && scrubFocused) { scrubFocused = false; scrubPreviewMs = null; barTick++ }
+                        else { zap(1); barTick++ }
+                    }
                     Key.DirectionLeft -> {
-                        option = if (!barVisible || option < 0) 0 else (option - 1).coerceAtLeast(0)
-                        barTick++
+                        if (isVideo && scrubFocused && videoTl != null) scrubBy(-10_000L)
+                        else {
+                            option = if (!barVisible || option < 0) 0 else (option - 1).coerceAtLeast(0)
+                            barTick++
+                        }
                     }
                     Key.DirectionRight -> {
-                        option = if (!barVisible || option < 0) 0 else (option + 1).coerceAtMost(actions.size - 1)
-                        barTick++
+                        if (isVideo && scrubFocused && videoTl != null) scrubBy(10_000L)
+                        else {
+                            option = if (!barVisible || option < 0) 0 else (option + 1).coerceAtMost(actions.size - 1)
+                            barTick++
+                        }
                     }
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> vm.playback.togglePause()
                     else -> if (!repeat) { // OK
                         when {
+                            // The scrub bar is focused: OK leaves it and goes back to the buttons.
+                            barVisible && scrubFocused -> { scrubFocused = false; scrubPreviewMs = null; barTick++ }
                             // A bar button picked with Left / Right: OK runs it.
                             barVisible && option >= 0 -> actions[option].run()
                             // Otherwise OK leaves full screen, also while the info bar is still showing (it need not hide
@@ -282,7 +342,7 @@ internal fun MuiPlayer(
         }
 
         val body: @Composable () -> Unit = {
-            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1, quality, barStyle == "full", isVideo)
+            BarBody(channel, programs, now, use24h, pb, actions, if (barVisible) option else -1, quality, barStyle == "full", isVideo, videoTl, scrubFocused, scrubPreviewMs, onScrubFraction)
         }
         if (barVisible) {
             MuiText(clock, size = 17, weight = FontWeight.SemiBold, color = Color(0xFFBDBDC7),
@@ -398,6 +458,10 @@ private fun BarBody(
     quality: String?,
     wide: Boolean,
     isVideo: Boolean = false,
+    videoTimeline: LiveTvPlaybackController.OwnTimeline? = null,
+    scrubFocused: Boolean = false,
+    scrubPreviewMs: Long? = null,
+    onScrubFraction: (Float) -> Unit = {},
 ) {
     val list = channel?.let { programs[it.key] }
     val cur = list?.firstOrNull { now >= it.startMs && now < it.stopMs }
@@ -431,7 +495,8 @@ private fun BarBody(
     Column {
         BarHeader(channel, cur, next, title, pb, now, use24h, logoSize = 60.dp, stacked = false, isVideo = isVideo)
         Spacer(Modifier.height(16.dp))
-        if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
+        if (isVideo && videoTimeline != null) VideoScrubBar(videoTimeline, scrubPreviewMs, scrubFocused, onScrubFraction)
+        else if (cur != null && pb.catchupTitle == null) MuiProgress(cur.progress(now), height = 5.dp) else MuiProgress(0f, height = 5.dp)
         Spacer(Modifier.height(16.dp))
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fit = fitBar(actions, option, quality != null, maxWidth.value, 50f, 10f)
@@ -448,6 +513,73 @@ private fun BarBody(
             }
         }
     }
+}
+
+/** The video progress bar: a plain bar while playing, with a time bubble and a ring when Up focuses it. */
+@Composable
+private fun VideoScrubBar(
+    timeline: LiveTvPlaybackController.OwnTimeline,
+    previewMs: Long?,
+    focused: Boolean,
+    onScrubFraction: (Float) -> Unit,
+) {
+    val positionMs = previewMs ?: timeline.positionMs
+    val durationMs = timeline.durationMs.coerceAtLeast(1L)
+    val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    val density = LocalDensity.current
+    var barWidthPx by remember { mutableStateOf(0) }
+    var bubbleWidth by remember { mutableStateOf(0.dp) }
+    Column(Modifier.fillMaxWidth()) {
+        if (focused) {
+            // Time bubble above the playhead: "24:10 / 48:32".
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                val x = ((maxWidth * fraction) - bubbleWidth / 2).coerceIn(0.dp, (maxWidth - bubbleWidth).coerceAtLeast(0.dp))
+                Box(
+                    Modifier.offset(x = x)
+                        .onSizeChanged { bubbleWidth = with(density) { it.width.toDp() } }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF1C1F24))
+                        .border(1.dp, Mui.accent, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    MuiText("${formatScrubTime(positionMs)} / ${formatScrubTime(durationMs)}", size = 16, weight = FontWeight.SemiBold)
+                }
+            }
+        }
+        // The bar itself. Drag anywhere on it to jump to that spot; Left / Right move 10 s while it is focused.
+        Box(
+            Modifier.fillMaxWidth()
+                .height(if (focused) 36.dp else 28.dp)
+                .then(if (focused) Modifier.border(2.dp, Mui.accent, RoundedCornerShape(999.dp)) else Modifier)
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .onSizeChanged { barWidthPx = it.width }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { off -> if (barWidthPx > 0) onScrubFraction((off.x / barWidthPx).coerceIn(0f, 1f)) },
+                            onDrag = { change, _ -> if (barWidthPx > 0) onScrubFraction((change.position.x / barWidthPx).coerceIn(0f, 1f)) },
+                        )
+                    }
+            ) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val barH = if (focused) 10.dp else 6.dp
+                    Box(Modifier.align(Alignment.Center).fillMaxWidth().height(barH).clip(RoundedCornerShape(50)).background(Mui.Track))
+                    Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(barH).clip(RoundedCornerShape(50)).background(Mui.accent))
+                    Box(Modifier.align(Alignment.CenterStart).offset(x = (maxWidth - 18.dp) * fraction).size(18.dp).clip(CircleShape).background(Color.White))
+                }
+            }
+        }
+    }
+}
+
+private fun formatScrubTime(ms: Long): String {
+    val s = (ms / 1_000L).coerceAtLeast(0L)
+    val h = s / 3_600L
+    val m = (s % 3_600L) / 60L
+    val sec = s % 60L
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, sec)
+    else String.format(Locale.US, "%d:%02d", m, sec)
 }
 
 /** Which of the bar's buttons are drawn, and whether they all carry their words. */

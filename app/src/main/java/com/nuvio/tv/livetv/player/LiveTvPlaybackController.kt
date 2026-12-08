@@ -1919,6 +1919,13 @@ class LiveTvPlaybackController @Inject constructor(
         p.seekTo((p.currentPosition + ms).coerceAtLeast(0))
     }
 
+    /** Jump to an absolute spot in a video / own-timeline stream (the scrub bar). */
+    fun seekToMs(positionMs: Long) {
+        val p = _player ?: return
+        val d = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: Long.MAX_VALUE
+        p.seekTo(positionMs.coerceIn(0L, d))
+    }
+
     /** Captions are showing (a text track is selected and text isn't switched off). */
     fun captionsOn(): Boolean {
         val p = _player ?: return false
