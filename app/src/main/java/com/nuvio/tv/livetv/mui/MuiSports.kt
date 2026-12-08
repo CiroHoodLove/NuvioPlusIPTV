@@ -633,8 +633,11 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false, haloAl
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val url = rememberTeamLogoUrl(team)
         if (!url.isNullOrBlank()) {
+            // The shadow below is a second fetch of the same crest, so it waits until the crest itself is on screen: the real
+            // logos get the network and the decoder first.
+            var crestShown by remember(url) { mutableStateOf(false) }
             // A shadow in the crest's own shape (cards only): its alpha, blurred, a little lower, tinted black. No disc, no glow.
-            if (halo) {
+            if (halo && crestShown) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 val mask by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, url) { value = runCatching { CrestMasks.shadow(ctx, url) }.getOrNull() }
                 mask?.let {
@@ -647,7 +650,7 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false, haloAl
                 }
             }
             // The crest as it is: full colour, centred, nothing drawn under it.
-            SportsLogoImage(url, size, team.name)
+            SportsLogoImage(url, size, team.name, placeholder = if (halo) com.nuvio.tv.livetv.sports.LogoSkeleton else null, onSuccess = { crestShown = true })
         } else {
             Box(Modifier.fillMaxSize().clip(CircleShape).badgeGradient(c), contentAlignment = Alignment.Center) {
                 MuiText(team.abbr.take(3), size = (size.value / 3.2f).toInt().coerceAtLeast(10), weight = FontWeight.Black)
@@ -1560,7 +1563,7 @@ private fun MatchCardLeagueMark(
                     modifier = Modifier.fillMaxSize().blur(3.dp),
                 )
             }
-            MuiLeagueMark(fallbackLogoUrl, size, Modifier, fallbackText = league.short)
+            MuiLeagueMark(fallbackLogoUrl, size, Modifier, fallbackText = league.short, skeleton = true)
         }
     } else {
         MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = modifier)

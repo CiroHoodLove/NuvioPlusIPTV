@@ -376,6 +376,8 @@ internal fun MuiLeagueMark(
     fullSize: Dp = size,
     /** The mark sits in a round badge: a filled badge logo is centred and fills about 98% of the circle. */
     circle: Boolean = false,
+    /** A faint round shape where the mark goes while its symbol is being made (match cards), instead of a blank gap. */
+    skeleton: Boolean = false,
 ) {
     if (symbolOnly) {
         var tried by remember(url) { mutableStateOf(MuiMarks.peek(url) != null) }
@@ -405,7 +407,9 @@ internal fun MuiLeagueMark(
             // No emblem to cut out, or an image that could not be read: the real logo as it is. Never the league's
             // name in plain text, never a blank tile.
             b != null || tried -> SportsLogoImage(url, size, null, modifier.size(size))
-            else -> androidx.compose.foundation.layout.Spacer(modifier.size(size))
+            else -> androidx.compose.foundation.layout.Spacer(
+                modifier.size(size).let { if (skeleton) it.background(Color.White.copy(alpha = 0.10f), androidx.compose.foundation.shape.CircleShape) else it },
+            )
         }
         return
     }

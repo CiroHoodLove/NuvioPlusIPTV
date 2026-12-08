@@ -10,9 +10,15 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size
 import coil3.toBitmap
+import com.nuvio.tv.core.image.PlaybackDecodeGate
 import com.nuvio.tv.livetv.sports.SportsLogoResolver
 import com.nuvio.tv.livetv.sports.TeamInfo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -32,6 +38,7 @@ internal object CrestMasks {
 
     private const val N = 128
     private val workers = Semaphore(2)
+    private val shadowWorkers = Semaphore(2)
     private val outlines = LruCache<String, Outline>(40)
     private val shadows = LruCache<String, Bitmap>(80)
 
@@ -119,29 +126,141 @@ internal object CrestMasks {
         return Outline(bmp, noisy)
     }
 
-    // ------------------------------------------------------------------ silhouette
+    // ------------------------------------------------------------------ ghost (silhouette, outline as the fallback)
 
     private val silhouettes = LruCache<String, Outline>(40)
 
     /**
-     * A team's monochrome footylogos crest (white, solid): the ghost's shape, recognisable as the crest itself
-     * instead of just its outline. Null when the team has no footylogos slug or no white version, and the caller
-     * falls back to [outline].
+     * What the Split Ghost card draws for one half: the team's monochrome footylogos crest (white, solid), or the crest's own
+     * [outline] when the team has no white version. Asked while a card is being drawn, so it NEVER fetches on the caller's side:
+     * it answers from memory or from the small PNG already on disk, and otherwise waits for the single background worker
+     * ([submit]) that makes the missing ones one at a time. Null: nothing to draw (the card simply shows no ghost).
      */
-    suspend fun silhouette(ctx: Context, team: TeamInfo): Outline? {
-        val slug = SportsLogoResolver.footySlug(ctx, team) ?: return null
-        val url = "https://assets.footylogos.com/logos/$slug-white-logo-footylogos.svg"
-        val key = hash(url)
-        silhouettes.get(key)?.let { return it }
-        return workers.withPermit {
-            silhouettes.get(key)?.let { return@withPermit it }
-            withContext(Dispatchers.Default) {
-                val f = File(ctx.cacheDir, "ghost_silhouette_$key.png")
-                val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
-                val bmp = disk ?: working(ctx, url)?.also { runCatching { f.outputStream().use { o -> it.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
-                bmp?.let { Outline(it, false).also { o -> silhouettes.put(key, o) } }
-            }
+    suspend fun ghost(ctx: Context, team: TeamInfo?, url: String): Outline? = withContext(Dispatchers.Default) {
+        val app = ctx.applicationContext
+        val svg = team?.let { svgUrlOf(app, it) }
+        if (svg != null) {
+            silhouetteCached(app, svg)?.let { return@withContext it }
+            if (!cooling("s:$svg")) return@withContext submit(app, svg, url)
         }
+        outlineCached(app, url)?.let { return@withContext it }
+        if (cooling("o:$url")) return@withContext null
+        submit(app, null, url)
+    }
+
+    /** The white version's address from the bundled index (the slug is never guessed), remembered per team: "" is no slug. */
+    private val svgUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun svgUrlOf(app: Context, team: TeamInfo): String? {
+        val known = svgUrls[team.key] ?: run {
+            val slug = SportsLogoResolver.footySlug(app, team)
+            val u = if (slug == null) "" else "https://assets.footylogos.com/logos/$slug-white-logo-footylogos.svg"
+            svgUrls[team.key] = u
+            u
+        }
+        return if (known.isEmpty()) null else known
+    }
+
+    /** Memory, then the PNG on disk: no network. */
+    private fun silhouetteCached(app: Context, svg: String): Outline? {
+        val key = hash(svg)
+        silhouettes.get(key)?.let { return it }
+        val f = File(app.cacheDir, "ghost_silhouette_$key.png")
+        val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
+        return disk?.let { Outline(it, false).also { o -> silhouettes.put(key, o) } }
+    }
+
+    /** The white SVG at 128 x 128 through Coil, kept in memory and on disk. Called only by the background worker. */
+    private suspend fun silhouetteBuild(app: Context, svg: String): Outline? {
+        silhouetteCached(app, svg)?.let { return it }
+        val bmp = working(app, svg) ?: return null
+        val f = File(app.cacheDir, "ghost_silhouette_${hash(svg)}.png")
+        runCatching { f.outputStream().use { o -> bmp.compress(Bitmap.CompressFormat.PNG, 100, o) } }
+        return Outline(bmp, false).also { silhouettes.put(hash(svg), it) }
+    }
+
+    /** The outline already made (memory, then disk): no network. */
+    private fun outlineCached(app: Context, url: String): Outline? {
+        val key = hash(url)
+        outlines.get(key)?.let { return it }
+        val plain = File(app.cacheDir, "ghost_outline_$key.png")
+        val contour = File(app.cacheDir, "ghost_outline_${key}_f.png")
+        val (file, flag) = when { plain.exists() -> plain to false; contour.exists() -> contour to true; else -> return null }
+        return android.graphics.BitmapFactory.decodeFile(file.path)?.let { Outline(it, flag).also { o -> outlines.put(key, o) } }
+    }
+
+    // The one worker. A card that needs a ghost which is not cached yet joins this queue; the worker makes them one at a time,
+    // the newest request first (what is on screen now), and waits while a video plays (the same rule as the logo lookups: the
+    // stream keeps the network and the decoder). Waiting is bounded, so scrolling cannot pile up requests.
+    private class GhostJob(val key: String, val svg: String?, val url: String) {
+        val result = CompletableDeferred<Outline?>()
+        @Volatile var started = false
+    }
+
+    private const val MAX_WAITING = 32
+    private const val HEAD_START_MS = 1_000L   // the cards' own crests and league marks go first
+    private const val GAP_MS = 60L
+    private const val PLAYING_POLL_MS = 500L
+    private const val COOLDOWN_MS = 10 * 60_000L
+
+    private val lock = Any()
+    private val byKey = HashMap<String, GhostJob>()
+    private val stack = ArrayList<GhostJob>()   // the end is the newest
+    private var running = false
+    private val failedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** True while a thing that just failed is not tried again (a missing white version falls back to the outline meanwhile). */
+    private fun cooling(key: String): Boolean = (failedUntil[key] ?: 0L) > System.currentTimeMillis()
+
+    private suspend fun submit(app: Context, svg: String?, url: String): Outline? {
+        val key = if (svg != null) "s:$svg" else "o:$url"
+        var start = false
+        val job: GhostJob
+        synchronized(lock) {
+            val old = byKey[key]
+            if (old != null) {
+                // Asked for again (the card is back on screen): it moves to the front, unless it is already being made.
+                if (!old.started && stack.remove(old)) stack.add(old)
+                job = old
+            } else {
+                val j = GhostJob(key, svg, url)
+                byKey[key] = j
+                stack.add(j)
+                if (stack.size > MAX_WAITING) {
+                    val drop = stack.removeAt(0)
+                    byKey.remove(drop.key)
+                    drop.result.complete(null)
+                }
+                job = j
+            }
+            if (!running) { running = true; start = true }
+        }
+        if (start) scope.launch { work(app) }
+        return job.result.await()
+    }
+
+    private suspend fun work(app: Context) {
+        delay(HEAD_START_MS)
+        while (true) {
+            val job = synchronized(lock) {
+                if (stack.isEmpty()) { running = false; null } else stack.removeAt(stack.size - 1).also { it.started = true }
+            } ?: return
+            while (PlaybackDecodeGate.playing) delay(PLAYING_POLL_MS)
+            val made = runCatching { build(app, job) }.getOrNull()
+            synchronized(lock) { byKey.remove(job.key) }
+            job.result.complete(made)
+            delay(GAP_MS)
+        }
+    }
+
+    private suspend fun build(app: Context, job: GhostJob): Outline? {
+        val svg = job.svg
+        if (svg != null) {
+            silhouetteBuild(app, svg)?.let { return it }
+            failedUntil["s:$svg"] = System.currentTimeMillis() + COOLDOWN_MS
+        }
+        return outline(app, job.url).also { if (it == null) failedUntil["o:${job.url}"] = System.currentTimeMillis() + COOLDOWN_MS }
     }
 
     // ------------------------------------------------------------------ shadow
@@ -150,7 +269,7 @@ internal object CrestMasks {
     suspend fun shadow(ctx: Context, url: String): Bitmap? {
         val key = hash(url)
         shadows.get(key)?.let { return it }
-        return workers.withPermit {
+        return shadowWorkers.withPermit {
             shadows.get(key)?.let { return@withPermit it }
             withContext(Dispatchers.Default) {
                 val f = File(ctx.cacheDir, "crest_shadow_$key.png")

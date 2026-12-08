@@ -375,9 +375,21 @@ internal object SportsLogoResolver {
      */
     internal fun footySlug(ctx: Context, team: TeamInfo): String? {
         val idx = footy(ctx).clubs
-        return idx[norm(team.fullName)] ?: idx[norm(team.name)]
-            ?: idx.entries.firstOrNull { nameMatches(team, it.key) }?.value
+        idx[norm(team.fullName)]?.let { return it }
+        idx[norm(team.name)]?.let { return it }
+        // The third step is [nameMatches] against every key, in the index's own order. Reading and normalising all 5,563 keys
+        // again for every team made a miss cost seconds on a weak TV, so the keys are turned into words once and the team's two
+        // names once; the comparison is the same one, so the same slug comes out.
+        val keys = footyKeyTokens ?: synchronized(this) {
+            footyKeyTokens ?: idx.entries.map { tokens(it.key) to it.value }.also { footyKeyTokens = it }
+        }
+        val own = listOf(tokens(team.name), tokens(team.fullName))
+        return keys.firstOrNull { (k, _) ->
+            k.isNotEmpty() && own.any { t -> t == k || (k.size >= 2 && containsRun(t, k)) || (t.size >= 2 && containsRun(k, t)) }
+        }?.second
     }
+
+    @Volatile private var footyKeyTokens: List<Pair<List<String>, String>>? = null
 
     private fun fromFootylogos(ctx: Context, team: TeamInfo): Answer {
         val idx = footy(ctx).clubs

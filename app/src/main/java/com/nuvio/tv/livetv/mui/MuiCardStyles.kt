@@ -134,9 +134,10 @@ internal fun MatchCardArt(style: CardStyle, c1: Color, c2: Color, teamA: TeamInf
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(team: TeamInfo?, url: String, g: Layer.Ghost, height: androidx.compose.ui.unit.Dp, offsetX: androidx.compose.ui.unit.Dp) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Drawing never fetches: the mask is the one already in memory or on disk, or the next one the single background worker makes
+    // (see CrestMasks.ghost). Until then the half shows no ghost, and the outline is used only when there is no white version.
     val mask by androidx.compose.runtime.produceState<CrestMasks.Outline?>(null, url, team?.key) {
-        value = team?.let { runCatching { CrestMasks.silhouette(ctx, it) }.getOrNull() }
-            ?: runCatching { CrestMasks.outline(ctx, url) }.getOrNull()
+        value = runCatching { CrestMasks.ghost(ctx, team, url) }.getOrNull()
     }
     val o = mask ?: return
     val alpha = when {

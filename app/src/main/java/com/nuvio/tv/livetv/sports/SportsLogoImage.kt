@@ -7,6 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -60,6 +64,10 @@ internal fun SportsLogoImage(
     size: Dp,
     contentDescription: String?,
     modifier: Modifier = Modifier.size(size),
+    /** Drawn while the logo is on its way (nothing by default). */
+    placeholder: Painter? = null,
+    /** Called once the logo is on screen (nothing by default). */
+    onSuccess: (() -> Unit)? = null,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val small = remember(url, px) { SportsImages.sized(url, px) }
@@ -69,6 +77,19 @@ internal fun SportsLogoImage(
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = modifier,
+        placeholder = placeholder,
+        onSuccess = if (onSuccess != null) { _ -> onSuccess() } else null,
         onError = { if (small != null) smallFailed = true },
     )
+}
+
+/**
+ * A faint round shape for a logo that has not arrived yet, so a match card is not empty where the crest goes. Still (no shimmer,
+ * no animation): it costs one circle per logo and nothing per frame, and it is gone the moment the logo is there.
+ */
+internal object LogoSkeleton : Painter() {
+    override val intrinsicSize: Size = Size.Unspecified
+    override fun DrawScope.onDraw() {
+        drawCircle(Color.White.copy(alpha = 0.10f), radius = size.minDimension * 0.36f)
+    }
 }
