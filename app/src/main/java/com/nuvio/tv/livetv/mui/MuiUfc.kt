@@ -148,23 +148,25 @@ internal fun MuiUfcPage(
         MuiText("No UFC events in the feed yet.", size = 18, color = Mui.Dim, modifier = Modifier.padding(top = 24.dp))
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 60.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(top = 6.dp, bottom = 60.dp)) {
         if (next != null) item(key = "hero") {
             val art = arts[next.id]
             val watchable = matches[next.id].orEmpty().sortedByDescending { it.score }.firstOrNull()
             val backdrop = art?.backdrop ?: art?.poster
             var backOk by remember(backdrop) { androidx.compose.runtime.mutableStateOf(true) }
             // The hero at the top of the page: the event's wide picture behind, its poster, name, date and Watch.
-            Box(
-                Modifier.fillMaxWidth().padding(end = 48.dp).height(236.dp).clip(RoundedCornerShape(24.dp))
-                    .background(Brush.horizontalGradient(listOf(deepen(base), Mui.Card))),
-            ) {
-                if (backdrop != null && backOk) {
-                    AsyncImage(model = artRequest(backdrop, 1280, 480), contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(), onError = { backOk = false })
-                }
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60D0D0D), Color(0x990D0D0D), Color(0x1A0D0D0D)))))
-                MuiFocusBox(Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp), scale = 1f, glow = true, onClick = { onOpen(next) }) { _ ->
+            // The focus box wraps the clipped box (not the other way round): the ring is drawn outside the hero, and
+            // a clip on the outside would cut it off, so a focused hero showed no ring at all.
+            MuiFocusBox(Modifier.fillMaxWidth().padding(end = 48.dp).height(236.dp), shape = RoundedCornerShape(24.dp), scale = 1f, glow = true, onClick = { onOpen(next) }) { _ ->
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))
+                        .background(Brush.horizontalGradient(listOf(deepen(base), Mui.Card))),
+                ) {
+                    if (backdrop != null && backOk) {
+                        AsyncImage(model = artRequest(backdrop, 1280, 480), contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
+                            modifier = Modifier.fillMaxSize(), onError = { backOk = false })
+                    }
+                    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xE60D0D0D), Color(0x990D0D0D), Color(0x1A0D0D0D)))))
                     Row(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                         UfcPoster(art, next, Modifier.fillMaxHeight().aspectRatio(2f / 3f))
                         Spacer(Modifier.width(24.dp))
@@ -175,7 +177,7 @@ internal fun MuiUfcPage(
                             val sub = listOfNotNull(next.subtitle, next.note).filter { it.isNotBlank() }.joinToString(" · ")
                             if (sub.isNotEmpty()) MuiText(sub, size = 17, color = Color(0xFFE6E8EC), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
                             Spacer(Modifier.height(14.dp))
-                            MuiPill("Watch", true, vector = Icons.Filled.PlayArrow, onClick = {
+                            MuiPill("Watch", false, vector = Icons.Filled.PlayArrow, onClick = {
                                 if (watchable != null) onWatch(next, watchable) else onOpen(next)
                             })
                         }
@@ -337,7 +339,7 @@ internal fun MuiUfcEventPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val best = channels.firstOrNull()
                     if (ev.state != GameState.POST) {
-                        MuiPill("Watch", true, requester = first, vector = Icons.Filled.Tv, onClick = {
+                        MuiPill("Watch", false, requester = first, vector = Icons.Filled.Tv, onClick = {
                             if (best != null) onWatch(best) else LiveTvNotice.show("None of your channels show this yet")
                         })
                     }
