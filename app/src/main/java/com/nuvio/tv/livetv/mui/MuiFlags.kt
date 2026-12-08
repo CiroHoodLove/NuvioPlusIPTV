@@ -74,7 +74,7 @@ internal object MuiFlags {
         add("tr", "turkey", "turkiye", "turkish", "turquie", "turquia", "turkei", "تركيا", "ترکیه")
         add("cz", "czech republic", "czechia", "czech")
         add("ae", "uae", "emirates", "united arab emirates", "emirati", "الامارات", "الإمارات")
-        add("nl", "holland", "dutch", "pays bas", "paises bajos", "niederlande", "nederland")
+        add("nl", "holland", "dutch", "netherland", "pays bas", "paises bajos", "niederlande", "nederland")
         add("kr", "korea", "south korea", "korean", "coree du sud")
         add("kp", "north korea")
         add("ci", "ivory coast", "cote d ivoire", "ivorian")
