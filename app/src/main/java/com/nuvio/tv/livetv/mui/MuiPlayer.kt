@@ -297,7 +297,8 @@ internal fun MuiPlayer(
                         else { zap(-1); barTick++ }
                     }
                     Key.DirectionDown, Key.ChannelDown -> {
-                        if (isVideo && scrubFocused) { scrubFocused = false; scrubPreviewMs = null; barTick++ }
+                        // A video has no channels to zap to: Down only leaves the progress bar, never zaps.
+                        if (isVideo) { if (scrubFocused) { scrubFocused = false; scrubPreviewMs = null; barTick++ } }
                         else { zap(1); barTick++ }
                     }
                     Key.DirectionLeft -> {
