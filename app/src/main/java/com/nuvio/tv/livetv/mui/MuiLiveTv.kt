@@ -216,11 +216,10 @@ internal fun MuiLiveTvScreen(
         val isVideo = pb.channelKey?.startsWith("video:") == true
         if (isVideo && com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
             vm.playback.stop()
-            // Navigate first, while still full screen: leaving full screen before navigating shows the Live TV
-            // channel list for a frame before Sports appears. The navigation pops Live TV, so the full flag is
-            // only reset to leave the back stack clean.
+            // Navigate while still full screen, and do not clear the full flag: the navigation pops Live TV,
+            // so the screen is gone before the list could show. Clearing it first flashed the Live TV
+            // channel list for a frame before Sports appeared.
             onReturnToSports()
-            full = false
             return
         }
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
@@ -229,6 +228,19 @@ internal fun MuiLiveTvScreen(
         if (recordingReturn != null || vm.catchup.value?.recordingId != null) {
             vm.stopRecordingPlayback()
             if (recordingReturn != null) onReturnTo(recordingReturn)
+        }
+    }
+
+    // A replay or highlight that played to its end goes back where it was opened (Sports), not Live TV.
+    // finishClip already stopped the player, so the channel key is gone and exitFull's video check
+    // cannot tell it was a video; takeReturnToSports is the signal that it was opened from Sports.
+    LaunchedEffect(Unit) {
+        vm.playback.videoFinished.collect {
+            if (com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
+                onReturnToSports()
+            } else {
+                exitFull(true)
+            }
         }
     }
 
