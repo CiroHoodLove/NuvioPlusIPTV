@@ -154,7 +154,6 @@ internal fun MuiPlayer(
     // The player's other sheets (more options, subtitles, backups, recent channels...): see MuiPlayerPanels.
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
     val anyPanel = panel != MuiPanel.NONE || sheet != null
-    val enteredAt = remember { System.currentTimeMillis() }
 
     LaunchedEffect(barTick, anyPanel) {
         barVisible = true
@@ -195,17 +194,16 @@ internal fun MuiPlayer(
         buildList {
             add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit(true) })
             if (isVideo) {
-                // Exact same bar as live TV, adapted: left group is Back, Languages,
-                // quality pill and Quality; the gap puts the transport (30 back,
-                // pause, 30 forward) and More on the right, like live TV.
+                // The transport (30 back, pause, 30 forward) sits on the left, with Back,
+                // Languages and Quality; only More is on the right.
                 add(BarAction(audioLabel?.take(9) ?: "Languages", Icons.Filled.Headphones, null, true) {
                     if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
                 })
                 add(BarAction("Quality", Icons.Filled.Tune, null, true, qualityBefore = true) { panel = MuiPanel.QUALITY })
-                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false, gapBefore = true) { vm.playback.seekBy(-30_000L) })
+                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false) { vm.playback.seekBy(-30_000L) })
                 add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
                 add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
-                add(BarAction("More", Icons.Filled.MoreHoriz, null, false) { sheet = PlayerSheet.GEAR })
+                add(BarAction("More", Icons.Filled.MoreHoriz, null, false, gapBefore = true) { sheet = PlayerSheet.GEAR })
             } else {
             add(BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS })
             add(BarAction("Favorite", if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (isFavorite) Mui.Star else null, true) {
@@ -297,8 +295,13 @@ internal fun MuiPlayer(
                         else { zap(-1); barTick++ }
                     }
                     Key.DirectionDown, Key.ChannelDown -> {
-                        // A video has no channels to zap to: Down only leaves the progress bar, never zaps.
-                        if (isVideo) { if (scrubFocused) { scrubFocused = false; scrubPreviewMs = null; barTick++ } }
+                        // A video has no channels to zap to: Down goes to the progress bar so the
+                        // video can be scrubbed, and leaves it when it is already focused.
+                        if (isVideo) {
+                            barTick++
+                            if (scrubFocused) { scrubFocused = false; scrubPreviewMs = null }
+                            else if (videoTl != null) scrubFocused = true
+                        }
                         else { zap(1); barTick++ }
                     }
                     Key.DirectionLeft -> {
@@ -322,10 +325,12 @@ internal fun MuiPlayer(
                             barVisible && scrubFocused -> { scrubFocused = false; scrubPreviewMs = null; barTick++ }
                             // A bar button picked with Left / Right: OK runs it.
                             barVisible && option >= 0 -> actions.getOrNull(option)?.run()
-                            // Otherwise OK leaves full screen, also while the info bar is still showing (it need not hide
-                            // first). Only the first moments after entering are ignored, so one click of the remote
-                            // that bounces cannot enter and leave in the same breath.
-                            System.currentTimeMillis() - enteredAt > 300L -> onExit(false)
+                            // The bar is hidden: OK shows the controls, it never leaves the video.
+                            // Back hides the bar, and Back again leaves.
+                            !barVisible -> barTick++
+                            // The bar is showing but no button is picked yet: OK does nothing;
+                            // Left / Right pick one.
+                            else -> Unit
                         }
                     }
                 }
