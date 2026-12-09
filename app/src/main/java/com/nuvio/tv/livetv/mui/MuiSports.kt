@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.Schedule
@@ -169,6 +170,8 @@ private val LEAGUE_D = 99.dp
 internal fun MuiSportsScreen(
     onOpenLive: () -> Unit,
     onReturnTo: (String) -> Unit,
+    /** Opens a game's channel in Multiview (same as the classic Sports page). */
+    onOpenMultiview: (String?) -> Unit = {},
     /** True while the floating navigation pill sits in the top-left corner: the top bar starts after it. */
     reserveNavPill: Boolean = false,
     viewModel: SportsViewModel = hiltViewModel(),
@@ -216,11 +219,13 @@ internal fun MuiSportsScreen(
     // A game opened from another page (the Calendar, a reminder): its drawer opens straight away.
     var origin by remember { mutableStateOf<SportsLaunch.Origin?>(null) }
     LaunchedEffect(known) {
-        val id = SportsLaunch.takeOpenEvent()
-        if (id != null) {
-            origin = SportsLaunch.takeOpenFrom()
-            drawer = known.firstOrNull { it.id == id } ?: events.firstOrNull { it.id == id }
-        }
+        // Only take the open request once the game is actually loaded: taking it first
+        // would lose it while the list is still empty and the drawer would never open.
+        val id = SportsLaunch.peekOpenEvent() ?: return@LaunchedEffect
+        val found = known.firstOrNull { it.id == id } ?: events.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        SportsLaunch.takeOpenEvent()
+        origin = SportsLaunch.takeOpenFrom()
+        drawer = found
     }
     BackHandler(enabled = origin != null && drawer == null) { origin?.let { onReturnTo(it.route) } }
 
@@ -292,6 +297,7 @@ internal fun MuiSportsScreen(
                     // Adds sports (and the Tables and All Events buttons) to the bar, or takes them out: plain OK.
                     item { MuiPill("Sports", false, vector = Icons.Filled.Add, onClick = { manageOpen = true }) }
                     item { MuiPill(stringResource(R.string.mui_follow), false, vector = Icons.Filled.Edit, onClick = { followOpen = true }) }
+                    item { MuiPill(stringResource(R.string.mui_multiview), false, vector = Icons.Outlined.GridView, onClick = { onOpenMultiview(vm.prepareMultiview()) }) }
                 }
             }
             Spacer(Modifier.height(24.dp))
