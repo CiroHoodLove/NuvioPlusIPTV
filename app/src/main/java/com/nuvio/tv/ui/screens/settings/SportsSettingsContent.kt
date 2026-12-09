@@ -190,29 +190,34 @@ fun SportsSettingsContent(
                         )
                     }
                     if (com.nuvio.tv.livetv.ui.ModernLook.on) {
-                        val designs = listOf("gradient" to "Gradient", "split" to "Split", "ghost" to "Split Ghost", "studio" to "Studio")
+                        val designs = listOf(
+                            "gradient" to stringResource(R.string.mui_sports_card_gradient),
+                            "split" to stringResource(R.string.mui_sports_card_split),
+                            "ghost" to stringResource(R.string.mui_sports_card_ghost),
+                            "studio" to stringResource(R.string.mui_sports_card_studio)
+                        )
                         SettingsActionRow(
-                            title = "Match Card Design",
-                            subtitle = "The look of the game cards on the Sports page",
-                            value = designs.firstOrNull { it.first == s.cardDesign }?.second ?: "Gradient",
+                            title = stringResource(R.string.mui_sports_card_design),
+                            subtitle = stringResource(R.string.mui_sports_card_design_hint),
+                            value = designs.firstOrNull { it.first == s.cardDesign }?.second ?: stringResource(R.string.mui_sports_card_gradient),
                             leadingIcon = Icons.Default.Tune,
                             onClick = { update { it.copy(cardDesign = designs[(designs.indexOfFirst { d -> d.first == it.cardDesign } + 1).mod(designs.size)].first) } }
                         )
-                        val providers = listOf("auto" to "Automatic", "tsdb" to "TheSportsDB", "footballlogos" to "football-logos", "sdv" to "SportsDataverse", "espn" to "ESPN")
+                        val providers = listOf("auto" to stringResource(R.string.mui_sports_logo_auto), "tsdb" to "TheSportsDB", "footballlogos" to "football-logos", "sdv" to "SportsDataverse", "espn" to "ESPN")
                         SettingsActionRow(
-                            title = "Logo Source",
-                            subtitle = "Which source is tried first for team logos. The others stay on as fallbacks, so a missing logo is looked for everywhere. Automatic: TheSportsDB, football-logos, SportsDataverse, then ESPN",
-                            value = providers.firstOrNull { it.first == s.logoProvider }?.second ?: "Automatic",
+                            title = stringResource(R.string.mui_sports_logo_source),
+                            subtitle = stringResource(R.string.mui_sports_logo_source_hint),
+                            value = providers.firstOrNull { it.first == s.logoProvider }?.second ?: stringResource(R.string.mui_sports_logo_auto),
                             leadingIcon = Icons.Default.Public,
                             onClick = { update { it.copy(logoProvider = providers[(providers.indexOfFirst { d -> d.first == it.logoProvider } + 1).mod(providers.size)].first) } }
                         )
                     }
                     if (com.nuvio.tv.livetv.ui.ModernLook.on) SettingsActionRow(
-                        title = "Artwork API Key (TheSportsDB)",
-                        subtitle = "Posters for UFC, tennis and other events come from TheSportsDB. Paste your own free key from thesportsdb.com. Empty: this build's key, or the shared demo key (slow, shared by everyone)",
+                        title = stringResource(R.string.mui_sports_artwork_key),
+                        subtitle = stringResource(R.string.mui_sports_artwork_key_hint),
                         value = when {
-                            s.tsdbKey.isBlank() -> "Not set"
-                            s.tsdbKey.length <= 4 -> "Set"
+                            s.tsdbKey.isBlank() -> stringResource(R.string.mui_sports_key_not_set)
+                            s.tsdbKey.length <= 4 -> stringResource(R.string.mui_sports_key_set)
                             else -> "••••" + s.tsdbKey.takeLast(3)
                         },
                         leadingIcon = Icons.Default.Public,
@@ -445,10 +450,10 @@ fun SportsSettingsContent(
             onDismiss = close
         )
         "tsdbKey" -> com.nuvio.tv.livetv.ui.TextInputDialog(
-            title = "TheSportsDB API key",
+            title = stringResource(R.string.mui_sports_artwork_key_title),
             initial = s.tsdbKey,
-            hint = "Your key (leave empty to use the default)",
-            confirmLabel = "Save",
+            hint = stringResource(R.string.mui_sports_artwork_key_hint_input),
+            confirmLabel = stringResource(R.string.mui_save),
             onDismiss = close,
             onConfirm = { v -> update { it.copy(tsdbKey = v.trim()) }; close() }
         )
