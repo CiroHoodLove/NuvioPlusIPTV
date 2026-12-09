@@ -97,4 +97,20 @@
     <string name="mui_nothing_on_this_day">Nothing on for this day</string>
     <string name="mui_leagues">Leagues</string>
     <string name="mui_follow_more">Follow more</string>
+    <string name="mui_sports_card_design">Match Card Design</string>
+    <string name="mui_sports_card_design_hint">The look of the game cards on the Sports page</string>
+    <string name="mui_sports_card_gradient">Gradient</string>
+    <string name="mui_sports_card_split">Split</string>
+    <string name="mui_sports_card_ghost">Split Ghost</string>
+    <string name="mui_sports_card_studio">Studio</string>
+    <string name="mui_sports_logo_source">Logo Source</string>
+    <string name="mui_sports_logo_source_hint">Which source is tried first for team logos. The others stay on as fallbacks, so a missing logo is looked for everywhere. Automatic: TheSportsDB, football-logos, SportsDataverse, then ESPN</string>
+    <string name="mui_sports_logo_auto">Automatic</string>
+    <string name="mui_sports_artwork_key">Artwork API Key (TheSportsDB)</string>
+    <string name="mui_sports_artwork_key_hint">Posters for UFC, tennis and other events come from TheSportsDB. Paste your own free key from thesportsdb.com. Empty: this build\'s key, or the shared demo key (slow, shared by everyone)</string>
+    <string name="mui_sports_key_not_set">Not set</string>
+    <string name="mui_sports_key_set">Set</string>
+    <string name="mui_sports_artwork_key_title">TheSportsDB API key</string>
+    <string name="mui_sports_artwork_key_hint_input">Your key (leave empty to use the default)</string>
+    <string name="mui_save">Save</string>
 </resources>
