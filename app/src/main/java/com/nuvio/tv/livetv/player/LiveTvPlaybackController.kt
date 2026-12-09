@@ -2658,6 +2658,10 @@ class LiveTvPlaybackController @Inject constructor(
                 error = if (playbackState == Player.STATE_READY) null else _state.value.error,
                 reconnectAttempt = if (playbackState == Player.STATE_READY) 0 else _state.value.reconnectAttempt
             )
+            // The scrubber needs the video's own timeline (position and length). The timeline
+            // change that carries the length can arrive before the player knows it, so a video
+            // stayed without a scrubber. Once the player is ready the length is known: check again.
+            if (playbackState == Player.STATE_READY) updateOwnTimeline()
             if (playbackState == Player.STATE_ENDED && fastLive != null) {
                 // The analytics callback identifies the exact session that ended.
                 return
