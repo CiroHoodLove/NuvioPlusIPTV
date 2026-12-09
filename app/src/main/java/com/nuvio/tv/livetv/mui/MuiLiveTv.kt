@@ -216,8 +216,11 @@ internal fun MuiLiveTvScreen(
         val isVideo = pb.channelKey?.startsWith("video:") == true
         if (isVideo && com.nuvio.tv.livetv.sports.SportsLaunch.takeReturnToSports()) {
             vm.playback.stop()
-            full = false
+            // Navigate first, while still full screen: leaving full screen before navigating shows the Live TV
+            // channel list for a frame before Sports appears. The navigation pops Live TV, so the full flag is
+            // only reset to leave the back stack clean.
             onReturnToSports()
+            full = false
             return
         }
         com.nuvio.tv.livetv.sports.SportsLaunch.clearReturn()
