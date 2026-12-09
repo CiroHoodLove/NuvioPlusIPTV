@@ -321,7 +321,7 @@ internal fun MuiPlayer(
                             // The scrub bar is focused: OK leaves it and goes back to the buttons.
                             barVisible && scrubFocused -> { scrubFocused = false; scrubPreviewMs = null; barTick++ }
                             // A bar button picked with Left / Right: OK runs it.
-                            barVisible && option >= 0 -> actions[option].run()
+                            barVisible && option >= 0 -> actions.getOrNull(option)?.run()
                             // Otherwise OK leaves full screen, also while the info bar is still showing (it need not hide
                             // first). Only the first moments after entering are ignored, so one click of the remote
                             // that bounces cannot enter and leave in the same breath.

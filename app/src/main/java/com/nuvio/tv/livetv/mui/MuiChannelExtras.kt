@@ -48,27 +48,6 @@ internal fun MuiArchiveSheet(vm: LiveTvViewModel, channel: LiveChannel, onBack: 
     )
 }
 
-/** What the guide says about a show: its time, kind, episode and text. */
-@Composable
-internal fun MuiProgramInfo(channel: LiveChannel, program: EpgProgram?, use24h: Boolean, onBack: () -> Unit) {
-    val fmt = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    MuiMenu(
-        title = program?.title ?: channel.name, subtitle = channel.name, onClose = onBack, wide = true,
-        items = buildList {
-            if (program == null) add(MuiItem(stringResource(R.string.mui7_info_none), header = true))
-            else {
-                add(MuiItem(fmt.format(Date(program.startMs)) + " – " + fmt.format(Date(program.stopMs)), header = true))
-                listOfNotNull(program.category, program.episode, program.year?.toString()).filter { it.isNotBlank() }
-                    .takeIf { it.isNotEmpty() }?.let { add(MuiItem(it.joinToString(" · "), header = true)) }
-                program.description?.takeIf { it.isNotBlank() }?.let { add(MuiItem(it, header = true)) }
-                if (program.people.isNotEmpty()) add(MuiItem(program.people.take(8).joinToString(", "), header = true))
-            }
-            add(MuiItem(stringResource(R.string.mui7_close), icon = Icons.Filled.Check) { onBack() })
-        },
-        focusIndex = 0.coerceAtLeast(0),
-    )
-}
-
 /** The small chips of the channels being copied (up to three, then "+N"). */
 @Composable
 private fun CopyChips(channels: List<LiveChannel>) {

@@ -164,6 +164,17 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Col
     }
 }
 
+/** Decode a bitmap downsampled so its longest side is near [targetLongest], so a large image never allocates a full-size bitmap first. */
+private fun decodeSampled(bytes: ByteArray, targetLongest: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    val longest = maxOf(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+    var sample = 1
+    while (longest / sample > targetLongest) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+}
+
 // ------------------------------------------------------------------ league marks and colours
 
 /**
@@ -205,7 +216,7 @@ internal object MuiMarks {
             if (body.contentLength() > 1_500_000L) return null
             body.bytes()
         }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        return decodeSampled(bytes, 128)
     }
 
     private fun compute(url: String): Bitmap? {
@@ -215,6 +226,7 @@ internal object MuiMarks {
             val k = 128f / longest
             Bitmap.createScaledBitmap(full, (full.width * k).toInt().coerceAtLeast(1), (full.height * k).toInt().coerceAtLeast(1), true)
         } else full
+        if (bmp !== full) full.recycle()
         val w = bmp.width
         val h = bmp.height
         val px = IntArray(w * h)
@@ -664,12 +676,13 @@ internal object MuiLogoColors {
             if (body.contentLength() > 500_000L) return null
             body.bytes()
         }
-        val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val full = decodeSampled(bytes, 48) ?: return null
         val longest = maxOf(full.width, full.height).coerceAtLeast(1)
         val bmp = if (longest > 48) {
             val k = 48f / longest
             Bitmap.createScaledBitmap(full, (full.width * k).toInt().coerceAtLeast(1), (full.height * k).toInt().coerceAtLeast(1), true)
         } else full
+        if (bmp !== full) full.recycle()
         val w = bmp.width
         val h = bmp.height
         val px = IntArray(w * h)
