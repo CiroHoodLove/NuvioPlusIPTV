@@ -156,6 +156,8 @@ object SportsLaunch {
     /** Open a game. [from]: the page it was opened from; Back on the game goes back there. */
     fun openEvent(id: String, from: Origin? = null) { openEvent = id; openFrom = from }
     fun takeOpenEvent(): String? = openEvent.also { openEvent = null }
+    /** The pending game to open, without clearing it: the Sports page only takes it once the game is loaded. */
+    fun peekOpenEvent(): String? = openEvent
     fun takeOpenFrom(): Origin? = openFrom.also { openFrom = null }
 
     /** A replay from the start, for Live TV to start when it opens. */
