@@ -97,4 +97,20 @@
     <string name="mui_nothing_on_this_day">Rien de prévu ce jour-là</string>
     <string name="mui_leagues">Ligues</string>
     <string name="mui_follow_more">Suivre plus</string>
+    <string name="mui_sports_card_design">Design des cartes de match</string>
+    <string name="mui_sports_card_design_hint">L\'apparence des cartes de match sur la page Sports</string>
+    <string name="mui_sports_card_gradient">Dégradé</string>
+    <string name="mui_sports_card_split">Split</string>
+    <string name="mui_sports_card_ghost">Split fantôme</string>
+    <string name="mui_sports_card_studio">Studio</string>
+    <string name="mui_sports_logo_source">Source des logos</string>
+    <string name="mui_sports_logo_source_hint">Quelle source est essayée en premier pour les logos des équipes. Les autres restent en secours, donc un logo manquant est cherché partout. Automatique : TheSportsDB, football-logos, SportsDataverse, puis ESPN</string>
+    <string name="mui_sports_logo_auto">Automatique</string>
+    <string name="mui_sports_artwork_key">Clé API des visuels (TheSportsDB)</string>
+    <string name="mui_sports_artwork_key_hint">Les affiches de l\'UFC, du tennis et des autres événements viennent de TheSportsDB. Collez votre propre clé gratuite depuis thesportsdb.com. Vide : la clé de cette version, ou la clé démo partagée (lente, partagée par tout le monde)</string>
+    <string name="mui_sports_key_not_set">Non définie</string>
+    <string name="mui_sports_key_set">Définie</string>
+    <string name="mui_sports_artwork_key_title">Clé API TheSportsDB</string>
+    <string name="mui_sports_artwork_key_hint_input">Votre clé (laissez vide pour utiliser celle par défaut)</string>
+    <string name="mui_save">Enregistrer</string>
 </resources>
