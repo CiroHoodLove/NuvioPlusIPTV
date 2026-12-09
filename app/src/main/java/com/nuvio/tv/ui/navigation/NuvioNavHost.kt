@@ -1848,6 +1848,10 @@ private fun PlaybackNavHost(
             if (sportsShown && com.nuvio.tv.livetv.ui.ModernLook.on) {
                 com.nuvio.tv.livetv.mui.MuiSportsScreen(
                     onOpenLive = { com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController) },
+                    onOpenMultiview = { channelKey ->
+                        com.nuvio.tv.livetv.sports.SportsWatchLaunch.request(2, channelKey)
+                        navController.navigate(Screen.SportsMultiview.route) { launchSingleTop = true }
+                    },
                     onReturnTo = { route ->
                         if (route == com.nuvio.tv.livetv.sports.SportsLaunch.LIVE_FULLSCREEN) {
                             com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController)
