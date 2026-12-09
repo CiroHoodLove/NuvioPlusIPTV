@@ -100,6 +100,11 @@ fun LiveTvReminderHost(navController: NavController) {
         finish()
         if (channel != null) {
             entry.liveTvPlayback().play(channel)
+            if (com.nuvio.tv.livetv.ui.ModernLook.on) {
+                // Modern Interface: the redesigned player, full screen, not the classic one.
+                com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController)
+                return
+            }
             navController.navigate(Screen.LiveTv.route) {
                 popUpTo(navController.graph.startDestinationId) { saveState = true }
                 launchSingleTop = true
