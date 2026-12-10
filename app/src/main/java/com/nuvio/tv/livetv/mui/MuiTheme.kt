@@ -156,6 +156,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Col
 }
 
 /** Decode a bitmap downsampled so its longest side is near [targetLongest], so a large image never allocates a full-size bitmap first. */
+/**
+ * The body of an image answer, or null when it is bigger than [maxBytes]. A chunked answer has no length to check up
+ * front ([okhttp3.ResponseBody.contentLength] is -1), so the read stops one byte past the limit instead of buffering
+ * whatever the server sends.
+ */
+private fun readCapped(body: okhttp3.ResponseBody, maxBytes: Long): ByteArray? {
+    if (body.contentLength() > maxBytes) return null
+    val src = body.source()
+    src.request(maxBytes + 1)
+    if (src.buffer.size > maxBytes) return null
+    return src.buffer.readByteArray()
+}
+
 private fun decodeSampled(bytes: ByteArray, targetLongest: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -204,9 +217,8 @@ internal object MuiMarks {
         val bytes = ForkHttp.base.newCall(Request.Builder().url(address).build()).execute().use { r ->
             if (!r.isSuccessful) return null
             val body = r.body ?: return null
-            if (body.contentLength() > 1_500_000L) return null
-            body.bytes()
-        }
+            readCapped(body, 1_500_000L)
+        } ?: return null
         return decodeSampled(bytes, 128)
     }
 
@@ -678,9 +690,8 @@ internal object MuiLogoColors {
         val bytes = ForkHttp.base.newCall(Request.Builder().url(address).build()).execute().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
             val body = r.body ?: throw java.io.IOException("empty body")
-            if (body.contentLength() > 500_000L) return null
-            body.bytes()
-        }
+            readCapped(body, 500_000L)
+        } ?: throw java.io.IOException("unreadable image")
         val full = decodeSampled(bytes, 48) ?: throw java.io.IOException("unreadable image")
         val longest = maxOf(full.width, full.height).coerceAtLeast(1)
         val bmp = if (longest > 48) {

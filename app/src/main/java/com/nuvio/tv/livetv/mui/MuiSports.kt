@@ -208,7 +208,7 @@ internal fun MuiSportsScreen(
     }
     // A game opened from another page (the Calendar, a reminder): its drawer opens straight away.
     var origin by remember { mutableStateOf<SportsLaunch.Origin?>(null) }
-    LaunchedEffect(known) {
+    LaunchedEffect(known, events) {
         // Only take the open request once the game is actually loaded: taking it first
         // would lose it while the list is still empty and the drawer would never open.
         val id = SportsLaunch.peekOpenEvent() ?: return@LaunchedEffect
