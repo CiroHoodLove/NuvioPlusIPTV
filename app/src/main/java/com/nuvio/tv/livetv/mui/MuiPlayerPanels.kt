@@ -56,6 +56,8 @@ internal fun MuiPlayerSheet(
     onAudio: () -> Unit,
     onOptions: () -> Unit,
     onPickChannel: (LiveChannel) -> Unit,
+    /** A highlight, recap or trailer, not a live channel: no record, favorite, multiview or channel options. */
+    isVideo: Boolean = false,
 ) {
     val back: () -> Unit = { open(sheet.parent()) }
     val close: () -> Unit = { open(null) }
@@ -75,37 +77,53 @@ internal fun MuiPlayerSheet(
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
                 ) {
-                    MuiGearTile(
-                        if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
-                        stringResource(if (recording) R.string.mui7_stop_recording else R.string.mui_record),
-                        modifier = androidx.compose.ui.Modifier.weight(1f), value = if (recording) "Recording" else null, active = recording, requester = first,
-                    ) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; close() }
-                    MuiGearTile(Icons.Filled.Headphones, "Audio", modifier = androidx.compose.ui.Modifier.weight(1f), value = audioHint) {
-                        if (audioTracks.size > 1) onAudio() else LiveTvNotice.show(noLangs)
+                    if (isVideo) {
+                        MuiGearTile(Icons.Filled.Replay, "Replay", modifier = androidx.compose.ui.Modifier.weight(1f), requester = first) {
+                            vm.playback.seekToMs(0); close()
+                        }
+                        MuiGearTile(Icons.Filled.Headphones, "Audio", modifier = androidx.compose.ui.Modifier.weight(1f), value = audioHint) {
+                            if (audioTracks.size > 1) onAudio() else LiveTvNotice.show(noLangs)
+                        }
+                        MuiGearTile(Icons.Filled.ClosedCaption, stringResource(R.string.mui7_subtitles), modifier = androidx.compose.ui.Modifier.weight(1f),
+                            value = stringResource(if (subsOn) R.string.mui7_on else R.string.mui7_subs_off), active = subsOn) { open(PlayerSheet.SUBS) }
+                    } else {
+                        MuiGearTile(
+                            if (recording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                            stringResource(if (recording) R.string.mui7_stop_recording else R.string.mui_record),
+                            modifier = androidx.compose.ui.Modifier.weight(1f), value = if (recording) "Recording" else null, active = recording, requester = first,
+                        ) { vm.toggleRecording(channel) { LiveTvNotice.show(it) }; close() }
+                        MuiGearTile(Icons.Filled.Headphones, "Audio", modifier = androidx.compose.ui.Modifier.weight(1f), value = audioHint) {
+                            if (audioTracks.size > 1) onAudio() else LiveTvNotice.show(noLangs)
+                        }
+                        MuiGearTile(Icons.Filled.ClosedCaption, stringResource(R.string.mui7_subtitles), modifier = androidx.compose.ui.Modifier.weight(1f),
+                            value = stringResource(if (subsOn) R.string.mui7_on else R.string.mui7_subs_off), active = subsOn) { open(PlayerSheet.SUBS) }
+                        MuiGearTile(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, stringResource(R.string.mui7_favorite),
+                            modifier = androidx.compose.ui.Modifier.weight(1f), value = if (isFavorite) "Added" else null, active = isFavorite) { vm.toggleFavorite(channel); close() }
                     }
-                    MuiGearTile(Icons.Filled.ClosedCaption, stringResource(R.string.mui7_subtitles), modifier = androidx.compose.ui.Modifier.weight(1f),
-                        value = stringResource(if (subsOn) R.string.mui7_on else R.string.mui7_subs_off), active = subsOn) { open(PlayerSheet.SUBS) }
-                    MuiGearTile(if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder, stringResource(R.string.mui7_favorite),
-                        modifier = androidx.compose.ui.Modifier.weight(1f), value = if (isFavorite) "Added" else null, active = isFavorite) { vm.toggleFavorite(channel); close() }
                 }
                 androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(14.dp))
                 val sleepHint = sleepAt?.let { m -> "${((m - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)} min" }
                 val syncMs = ChannelAudioSync.ms(channel.key)
                 MuiGearGrid(buildList<@Composable (androidx.compose.ui.Modifier) -> Unit> {
-                    if (vm.canWatchFromStart(channel)) add { m -> MuiGearButton(Icons.Filled.Replay, vm.restartLabel(channel), m) {
-                        if (vm.watchFromStart(channel)) close() else LiveTvNotice.show("This channel can't replay that")
-                    } }
-                    add { m -> MuiGearButton(Icons.Filled.GridView, stringResource(R.string.mui_add_to_multiview), m) {
-                        com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); close()
-                    } }
-                    if (!recording) add { m -> MuiGearButton(Icons.Filled.Timer, stringResource(R.string.mui7_record_until), m) { open(PlayerSheet.RECORD_UNTIL) } }
-                    add { m -> MuiGearButton(Icons.Filled.Bedtime, stringResource(R.string.mui7_sleep), m, hint = sleepHint) { open(PlayerSheet.SLEEP) } }
-                    if (previous != null) add { m -> MuiGearButton(Icons.Filled.History, "Previous channel", m, hint = previous.name) { onPickChannel(previous) } }
-                    add { m -> MuiGearButton(Icons.Filled.GraphicEq, stringResource(R.string.mui7_audio_sync), m, hint = if (syncMs == 0) null else "$syncMs ms") { open(PlayerSheet.SYNC) } }
-                    add { m -> MuiGearButton(Icons.Filled.Info, stringResource(R.string.mui7_stream_info), m) { open(PlayerSheet.INFO) } }
-                    add { m -> MuiGearButton(Icons.Filled.Refresh, "Reload stream", m) { vm.playback.retry(); close() } }
-                    add { m -> MuiGearButton(Icons.Filled.VisibilityOff, "Hide channel", m) { vm.hideChannel(channel); LiveTvNotice.show("Hidden. Bring it back from Manage visibility."); close() } }
-                    add { m -> MuiGearButton(Icons.Filled.MoreHoriz, stringResource(R.string.mui_channel_options), m) { onOptions() } }
+                    if (isVideo) {
+                        add { m -> MuiGearButton(Icons.Filled.Bedtime, stringResource(R.string.mui7_sleep), m, hint = sleepHint) { open(PlayerSheet.SLEEP) } }
+                        add { m -> MuiGearButton(Icons.Filled.Refresh, "Reload video", m) { vm.playback.retry(); close() } }
+                    } else {
+                        if (vm.canWatchFromStart(channel)) add { m -> MuiGearButton(Icons.Filled.Replay, vm.restartLabel(channel), m) {
+                            if (vm.watchFromStart(channel)) close() else LiveTvNotice.show("This channel can't replay that")
+                        } }
+                        add { m -> MuiGearButton(Icons.Filled.GridView, stringResource(R.string.mui_add_to_multiview), m) {
+                            com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(channel.key); close()
+                        } }
+                        if (!recording) add { m -> MuiGearButton(Icons.Filled.Timer, stringResource(R.string.mui7_record_until), m) { open(PlayerSheet.RECORD_UNTIL) } }
+                        add { m -> MuiGearButton(Icons.Filled.Bedtime, stringResource(R.string.mui7_sleep), m, hint = sleepHint) { open(PlayerSheet.SLEEP) } }
+                        if (previous != null) add { m -> MuiGearButton(Icons.Filled.History, "Previous channel", m, hint = previous.name) { onPickChannel(previous) } }
+                        add { m -> MuiGearButton(Icons.Filled.GraphicEq, stringResource(R.string.mui7_audio_sync), m, hint = if (syncMs == 0) null else "$syncMs ms") { open(PlayerSheet.SYNC) } }
+                        add { m -> MuiGearButton(Icons.Filled.Info, stringResource(R.string.mui7_stream_info), m) { open(PlayerSheet.INFO) } }
+                        add { m -> MuiGearButton(Icons.Filled.Refresh, "Reload stream", m) { vm.playback.retry(); close() } }
+                        add { m -> MuiGearButton(Icons.Filled.VisibilityOff, "Hide channel", m) { vm.hideChannel(channel); LiveTvNotice.show("Hidden. Bring it back from Manage visibility."); close() } }
+                        add { m -> MuiGearButton(Icons.Filled.MoreHoriz, stringResource(R.string.mui_channel_options), m) { onOptions() } }
+                    }
                 })
             }
         }
