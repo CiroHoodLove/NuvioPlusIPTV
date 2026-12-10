@@ -191,15 +191,15 @@ internal fun MuiPlayer(
         buildList {
             add(BarAction("Back", Icons.Filled.ChevronLeft, null, false) { onExit(true) })
             if (isVideo) {
-                // The transport (30 back, pause, 30 forward) sits on the left, with Back,
-                // Languages and Quality; only More is on the right.
+                // The transport (30 back, pause, 30 forward) sits right after Back on the left,
+                // before Languages and Quality; only More is on the right.
+                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false) { vm.playback.seekBy(-30_000L) })
+                add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
+                add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
                 add(BarAction(audioLabel?.take(9) ?: "Languages", Icons.Filled.Headphones, null, true) {
                     if (vm.playback.audioTracks().size > 1) panel = MuiPanel.AUDIO else LiveTvNotice.show(noLangs)
                 })
                 add(BarAction("Quality", Icons.Filled.Tune, null, true, qualityBefore = true) { panel = MuiPanel.QUALITY })
-                add(BarAction("Back 30 seconds", Icons.Filled.Replay30, null, false) { vm.playback.seekBy(-30_000L) })
-                add(BarAction(if (pb.isPlaying) "Pause" else "Play", if (pb.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, false) { vm.playback.togglePause() })
-                add(BarAction("Forward 30 seconds", Icons.Filled.Forward30, null, false) { vm.playback.seekBy(30_000L) })
                 add(BarAction("More", Icons.Filled.MoreHoriz, null, false, gapBefore = true) { sheet = PlayerSheet.GEAR })
             } else {
             add(BarAction("Channels", Icons.Filled.Tv, null, true) { panel = MuiPanel.CHANNELS })
