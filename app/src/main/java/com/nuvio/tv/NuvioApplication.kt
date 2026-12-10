@@ -250,9 +250,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             }
             .crossfade(false)
             .precision(coil3.size.Precision.INEXACT)
-            // Hardware bitmaps are the default (cheaper in memory); only the requests that read pixels (blur, colour
-            // sampling, outline masks) ask for allowHardware(false) themselves.
-            .allowHardware(true)
+            .allowHardware(false)
             .allowRgb565(imagePerformancePreferences.rgb565Enabled)
             .bitmapFactoryMaxParallelism(4)
             .build()

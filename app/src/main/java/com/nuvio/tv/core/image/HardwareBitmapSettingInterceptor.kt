@@ -17,9 +17,7 @@ class HardwareBitmapSettingInterceptor(
         if (Build.VERSION.SDK_INT == Build.VERSION_CODES.O) {
             return chain.withRequest(chain.request.newBuilder().allowHardware(false).build()).proceed()
         }
-        // A request that says for itself (blur and pixel reads use allowHardware(false)) is left alone. The loader's default is
-        // hardware bitmaps; the Settings switch turns them off for every other request.
-        if (enabled() || chain.request.extras[Extras.Key.allowHardware] != null) return chain.proceed()
-        return chain.withRequest(chain.request.newBuilder().allowHardware(false).build()).proceed()
+        if (!enabled() || chain.request.extras[Extras.Key.allowHardware] != null) return chain.proceed()
+        return chain.withRequest(chain.request.newBuilder().allowHardware(true).build()).proceed()
     }
 }
