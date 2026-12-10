@@ -6,15 +6,11 @@
     <string name="mui7_archive_hint">Revoir une émission déjà diffusée</string>
     <string name="mui7_archive_none">Aucune émission passée à revoir</string>
     <string name="mui7_archive_title">Émissions passées</string>
-    <string name="mui7_audio_lang">Audio</string>
     <string name="mui7_audio_sync">Synchronisation audio</string>
     <string name="mui7_backup_playing">En lecture</string>
-    <string name="mui7_backups">Flux de secours</string>
     <string name="mui7_backups_none">Aucun autre flux pour cette chaîne</string>
     <string name="mui7_backups_title">Flux de secours</string>
-    <string name="mui7_bell">Me rappeler</string>
     <string name="mui7_bell_none">Aucune émission à venir dans le guide</string>
-    <string name="mui7_cancel">Annuler</string>
     <string name="mui7_cannot_replay">Cette chaîne ne peut pas rejouer cela</string>
     <string name="mui7_cat_move_down">Descendre la catégorie</string>
     <string name="mui7_cat_move_up">Monter la catégorie</string>
@@ -30,18 +26,15 @@
     <string name="mui7_copy_to_group">Copier les chaînes vers un groupe</string>
     <string name="mui7_copy_to_group_ch">Copier vers un groupe</string>
     <string name="mui7_copy_to_group_hint">Toutes les chaînes de cette catégorie</string>
-    <string name="mui7_copy_to_title">Copier vers…</string>
     <string name="mui7_delete">Supprimer</string>
     <string name="mui7_delete_group">Supprimer le groupe</string>
     <string name="mui7_delete_group_q">Supprimer « %1$s » ? Ses chaînes restent dans leurs playlists.</string>
     <string name="mui7_favorite">Favori</string>
     <string name="mui7_find_nuvio">Trouver et lire dans Nuvio</string>
-    <string name="mui7_gear">Plus</string>
     <string name="mui7_gear_title">Options du lecteur</string>
     <string name="mui7_group_dupes">Regrouper les chaînes en double</string>
     <string name="mui7_hidden">Masquée</string>
     <string name="mui7_hide_group">Masquer le groupe « %1$s »</string>
-    <string name="mui7_info_none">Aucune information de guide pour cette chaîne</string>
     <string name="mui7_live_settings">Réglages TV en direct</string>
     <string name="mui7_lock_removed">Verrou retiré</string>
     <string name="mui7_manage_visibility">Gérer la visibilité</string>
@@ -62,7 +55,6 @@
     <string name="mui7_record_series">Enregistrer la série</string>
     <string name="mui7_record_until">Enregistrer jusqu\'à…</string>
     <string name="mui7_reminder_dismiss">Ignorer</string>
-    <string name="mui7_reminder_hint">Vous recevrez un message une minute avant le début.</string>
     <string name="mui7_reminder_now">Commence maintenant</string>
     <string name="mui7_reminder_on">Rappel activé</string>
     <string name="mui7_reminder_set">Me le rappeler</string>
@@ -108,5 +100,4 @@
     <string name="mui7_updating">Mise à jour des playlists et du guide…</string>
     <string name="mui7_vis_ch_hint">Choisissez les chaînes affichées dans cette catégorie</string>
     <string name="mui7_watch_full">Regarder en plein écran</string>
-    <string name="mui7_wrong_pin">Code PIN incorrect</string>
 </resources>

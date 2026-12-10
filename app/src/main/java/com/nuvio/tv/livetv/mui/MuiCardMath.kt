@@ -4,13 +4,11 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /*
  * Match card formats (v8.4), written from the Match Card Formats guide. Pure Kotlin: no Compose, no Android.
@@ -133,12 +131,6 @@ internal fun lchArgb(l: Double, c: Double, h: Double): Int {
     }
     fun ch(v: Double) = (linearToSrgb(v.coerceIn(0.0, 1.0)) * 255.0 + 0.5).toInt().coerceIn(0, 255)
     return (0xFF shl 24) or (ch(lin[0]) shl 16) or (ch(lin[1]) shl 8) or ch(lin[2])
-}
-
-private fun labArgb(L: Double, a: Double, b: Double): Int {
-    val c = hypot(a, b)
-    var h = Math.toDegrees(atan2(b, a)); if (h < 0) h += 360.0
-    return lchArgb(L, c, h)
 }
 
 private fun withAlpha(argb: Int, alpha: Double): Int = ((alpha.coerceIn(0.0, 1.0) * 255 + 0.5).toInt() shl 24) or (argb and 0xFFFFFF)

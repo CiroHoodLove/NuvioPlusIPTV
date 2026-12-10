@@ -125,9 +125,6 @@ internal object SportsLogoResolver {
         generation++
     }
 
-    /** Which provider supplied a logo (kept next to the URL; shown wherever the UI already has room for it). */
-    fun providerOf(team: TeamInfo): String? = synchronized(lock) { memory[cacheKey(team)]?.provider }
-
     private fun cacheKey(t: TeamInfo) = "${SportsLookPrefs.logoProvider}|${t.leagueId}|${t.id}|${norm(t.name)}"
 
     // ------------------------------------------------------------------ the public call
@@ -332,9 +329,9 @@ internal object SportsLogoResolver {
     // ------------------------------------------------------------------ 2. footylogos (a bundled index, no scraping)
 
     /**
-     * assets/footylogos-index.json: {"clubs": {"<normalised name>": "<slug>"}, "competitions": {...}}. Built off the device
-     * (tools/build_footylogos_index.py) from footylogos.com's own listing; replaceable by a newer copy in the app's files.
-     * The slug is never guessed on the TV: a name that is not in the index is a miss.
+     * assets/footylogos-index.json: footylogos.com's own slugs, one per club or competition (the {"clubs": {...}} object form
+     * still loads); replaceable by a newer copy in the app's files. The slug is never guessed on the TV: a name that is not
+     * in the index is a miss.
      */
     private class FootyIndex(val clubs: Map<String, String>, val competitions: Map<String, String>)
 

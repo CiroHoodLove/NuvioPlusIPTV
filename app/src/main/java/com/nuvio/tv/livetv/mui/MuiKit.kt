@@ -82,7 +82,6 @@ import coil3.compose.AsyncImage
 import coil3.imageLoader
 import kotlinx.coroutines.flow.collectLatest
 import com.nuvio.tv.livetv.modern.ModernPrefs
-import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay

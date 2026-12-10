@@ -4,12 +4,6 @@ import com.nuvio.tv.livetv.sports.SportsLeagueLogos
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.SoundEffectConstants
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -29,7 +23,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -44,11 +37,9 @@ import com.nuvio.tv.livetv.sports.SportsLogoImage
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import com.nuvio.tv.livetv.data.ForkHttp
-import com.nuvio.tv.livetv.modern.ModernPrefs
 import com.nuvio.tv.livetv.sports.League
 import com.nuvio.tv.livetv.sports.SportsImages
 import com.nuvio.tv.livetv.sports.TeamInfo
@@ -654,29 +645,43 @@ internal object MuiLogoColors {
     private val cache = android.util.LruCache<String, Int>(600)
     private const val NONE = 0
 
-
-    private val lumCache = android.util.LruCache<String, Float>(600)
-
-    /** True for a mostly dark crest (average luminance under 0.26); false until the crest's colour has been measured. */
-    fun isDark(url: String): Boolean = (lumCache.get(url) ?: 1f) < 0.26f
     fun peek(url: String): Color? = cache.get(url)?.let { if (it == NONE) null else Color(it) }
 
+    /** Urls whose read failed (offline, HTTP error, unreadable image): not remembered as "no colour", tried again later. */
+    private val failedAt = android.util.LruCache<String, Long>(600)
+    private const val RETRY_MS = 60_000L
+
+    /**
+     * The logo's main colour, or null. Only a real answer is kept for the session (a colour, or "this logo has none").
+     * A failed read is not: it is tried again after [RETRY_MS], so one dropped connection never leaves a team without
+     * its logo colour until the app restarts.
+     */
     suspend fun dominant(url: String): Color? {
         cache.get(url)?.let { return if (it == NONE) null else Color(it) }
-        val c = withContext(Dispatchers.IO) { runCatching { compute(url) }.getOrNull() }
+        failedAt.get(url)?.let { if (System.currentTimeMillis() - it < RETRY_MS) return null }
+        val c = try {
+            withContext(Dispatchers.IO) { compute(url) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failedAt.put(url, System.currentTimeMillis())
+            return null
+        }
+        failedAt.remove(url)
         cache.put(url, c ?: NONE)
         return c?.let { Color(it) }
     }
 
+    /** The colour, null when the logo has none worth using. Throws when the image could not be read (see [dominant]). */
     private fun compute(url: String): Int? {
         val address = SportsImages.sized(url, 64) ?: url
         val bytes = ForkHttp.base.newCall(Request.Builder().url(address).build()).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val body = r.body ?: return null
+            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            val body = r.body ?: throw java.io.IOException("empty body")
             if (body.contentLength() > 500_000L) return null
             body.bytes()
         }
-        val full = decodeSampled(bytes, 48) ?: return null
+        val full = decodeSampled(bytes, 48) ?: throw java.io.IOException("unreadable image")
         val longest = maxOf(full.width, full.height).coerceAtLeast(1)
         val bmp = if (longest > 48) {
             val k = 48f / longest
@@ -713,7 +718,6 @@ internal object MuiLogoColors {
             sb[bin] += b * wt
             vivid += wt
         }
-        lumCache.put(url, if (opaque > 0) lumSum / opaque else 1f)
         if (opaque == 0) return null
         var best = 0
         for (i in 1 until 12) if (weight[i] > weight[best]) best = i

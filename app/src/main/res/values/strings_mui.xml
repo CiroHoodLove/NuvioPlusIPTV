@@ -27,7 +27,6 @@
     <string name="mui_recordings">Recordings</string>
     <string name="mui_multiview">Multiview</string>
     <string name="mui_refresh_playlists_and_guide">Refresh playlists and guide</string>
-    <string name="mui_enter_pin">Enter PIN</string>
     <string name="mui_search_channels">Search channels</string>
     <string name="mui_live_tv">Live TV</string>
     <string name="mui_tools">Tools</string>
@@ -65,7 +64,6 @@
     <string name="mui_replays_and_highlights">Replays and highlights</string>
     <string name="mui_looking_for_videos">Looking for videos…</string>
     <string name="mui_table">Table</string>
-    <string name="mui_hold_ok_to_pin_a_league_to_the_top_bar">Hold OK to pin a league to the top bar</string>
     <string name="mui_my_sports">My Sports</string>
     <string name="mui_all_events">All Events</string>
     <string name="mui_tables">Tables</string>
@@ -92,8 +90,6 @@
     <string name="mui_upcoming_events">Upcoming events</string>
     <string name="mui_finished">Finished</string>
     <string name="mui_see_all">See all</string>
-    <string name="mui_nothing_scheduled">Nothing is scheduled in the week ahead.</string>
-    <string name="mui_coming_up">Coming up</string>
     <string name="mui_nothing_on_this_day">Nothing on for this day</string>
     <string name="mui_leagues">Leagues</string>
     <string name="mui_follow_more">Follow more</string>

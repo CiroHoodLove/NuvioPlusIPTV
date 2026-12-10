@@ -46,8 +46,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -75,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import com.nuvio.tv.livetv.modern.ModernPrefs
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -494,7 +491,17 @@ private fun MuiLogoPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () 
 
 @Composable
 private fun MuiEpgPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -> Unit, onDone: () -> Unit) {
-    val sources by vm.epgSources.collectAsState()
+    val allSources by vm.epgSources.collectAsState()
+    // Only the guides switched on for this channel's playlist (as in the classic Assign EPG panel).
+    val sources = remember(allSources, channel.sourceId) {
+        allSources.filter { it.playlistIds == null || channel.sourceId in it.playlistIds }
+    }
+    // Your pick (this spot's own, else the original's) and the automatic match, to tag the guide channel in use.
+    val user by vm.userState.collectAsState()
+    val autoMatches by vm.epgAutoMatches.collectAsState()
+    val baseKey = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(channel.key)
+    val current = user.epgOverrides[channel.key] ?: user.epgOverrides[baseKey]
+    val automatic = autoMatches[channel.key] ?: autoMatches[baseKey]
     var source by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf(channel.name) }
     var asking by remember { mutableStateOf(false) }
@@ -527,7 +534,18 @@ private fun MuiEpgPicker(vm: LiveTvViewModel, channel: LiveChannel, onBack: () -
         wide = true,
         items = buildList {
             add(MuiItem(stringResource(R.string.mui_search), hint = stringResource(R.string.mui_change_the_words)) { asking = true })
-            matches.forEach { e -> add(MuiItem(e.displayName, hint = e.id, logo = e.icon) { vm.setChannelEpg(channel, src.sourceId, e.id); onDone() }) }
+            matches.forEach { e ->
+                val inUse = current != null && current.sourceId == src.sourceId && current.xmltvId == e.id
+                val autoMatch = current == null && automatic != null && automatic.sourceId == src.sourceId && automatic.xmltvId == e.id
+                val tag = when {
+                    inUse -> stringResource(R.string.iptv_assign_epg_tag_in_use)
+                    autoMatch -> stringResource(R.string.iptv_assign_epg_tag_auto)
+                    else -> null
+                }
+                add(MuiItem(e.displayName, hint = if (tag != null) "${e.id}  ·  $tag" else e.id, logo = e.icon, selected = inUse || autoMatch) {
+                    vm.setChannelEpg(channel, src.sourceId, e.id); onDone()
+                })
+            }
         },
     )
 }

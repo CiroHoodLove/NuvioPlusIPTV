@@ -6,15 +6,11 @@
     <string name="mui7_archive_hint">Replay a show that already aired</string>
     <string name="mui7_archive_none">No past shows to replay</string>
     <string name="mui7_archive_title">Past shows</string>
-    <string name="mui7_audio_lang">Audio</string>
     <string name="mui7_audio_sync">Audio sync</string>
     <string name="mui7_backup_playing">Playing</string>
-    <string name="mui7_backups">Backup feeds</string>
     <string name="mui7_backups_none">No other feeds for this channel</string>
     <string name="mui7_backups_title">Backup feeds</string>
-    <string name="mui7_bell">Remind me</string>
     <string name="mui7_bell_none">No upcoming show in the guide</string>
-    <string name="mui7_cancel">Cancel</string>
     <string name="mui7_cannot_replay">This channel can\'t replay that</string>
     <string name="mui7_cat_move_down">Move category down</string>
     <string name="mui7_cat_move_up">Move category up</string>
@@ -30,18 +26,15 @@
     <string name="mui7_copy_to_group">Copy channels to group</string>
     <string name="mui7_copy_to_group_ch">Copy to group</string>
     <string name="mui7_copy_to_group_hint">All channels of this category</string>
-    <string name="mui7_copy_to_title">Copy to…</string>
     <string name="mui7_delete">Delete</string>
     <string name="mui7_delete_group">Delete group</string>
     <string name="mui7_delete_group_q">Delete “%1$s”? Its channels stay in their playlists.</string>
     <string name="mui7_favorite">Favorite</string>
     <string name="mui7_find_nuvio">Find and stream in Nuvio</string>
-    <string name="mui7_gear">More</string>
     <string name="mui7_gear_title">Player options</string>
     <string name="mui7_group_dupes">Group duplicate channels</string>
     <string name="mui7_hidden">Hidden</string>
     <string name="mui7_hide_group">Hide group “%1$s”</string>
-    <string name="mui7_info_none">No guide information for this channel</string>
     <string name="mui7_live_settings">Live TV settings</string>
     <string name="mui7_lock_removed">Lock removed</string>
     <string name="mui7_manage_visibility">Manage visibility</string>
@@ -62,7 +55,6 @@
     <string name="mui7_record_series">Record series</string>
     <string name="mui7_record_until">Record until…</string>
     <string name="mui7_reminder_dismiss">Dismiss</string>
-    <string name="mui7_reminder_hint">You\'ll get a message a minute before it starts.</string>
     <string name="mui7_reminder_now">Starting now</string>
     <string name="mui7_reminder_on">Reminder on</string>
     <string name="mui7_reminder_set">Remind me</string>
@@ -108,5 +100,4 @@
     <string name="mui7_updating">Updating playlists and guide…</string>
     <string name="mui7_vis_ch_hint">Choose which channels of this category show</string>
     <string name="mui7_watch_full">Watch full screen</string>
-    <string name="mui7_wrong_pin">Wrong PIN</string>
 </resources>

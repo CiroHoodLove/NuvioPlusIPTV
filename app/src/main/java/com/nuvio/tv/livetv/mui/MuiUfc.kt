@@ -1,7 +1,5 @@
 package com.nuvio.tv.livetv.mui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.launch
@@ -56,7 +54,6 @@ import com.nuvio.tv.livetv.sports.EventArt
 import com.nuvio.tv.livetv.sports.GameState
 import com.nuvio.tv.livetv.sports.SportsCatalog
 import com.nuvio.tv.livetv.sports.SportsEvent
-import com.nuvio.tv.livetv.sports.SportsLaunch
 import com.nuvio.tv.livetv.sports.SportsPosters
 import com.nuvio.tv.livetv.sports.SportsViewModel
 import com.nuvio.tv.livetv.ui.formatClock
