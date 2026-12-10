@@ -568,7 +568,8 @@ class LiveTvPlaybackController @Inject constructor(
             _state.value.catchupTitle == null && _shiftStartedAt.value == null && _recordingPlayback.value == null &&
             p.isCurrentMediaItemSeekable && p.duration != C.TIME_UNSET &&
             // Live: only with a real rewind window (a short one would run out while paused, so
-            // those keep the pause buffer). A replay: any real length.
+            // those keep the pause buffer). A replay or highlight: any real length, so a Short
+            // (under a minute) gets its own timeline too, with a working scrubber and pause.
             p.duration >= (if (p.isCurrentMediaItemDynamic) OWN_LIVE_WINDOW_MS else OWN_MIN_MS)
     }
 
@@ -3303,7 +3304,7 @@ class LiveTvPlaybackController @Inject constructor(
         private const val LOCAL_LIVE_OFFSET_MS = 8_000L
         private const val HISTORY_RESUME_LEAD_MS = 3_000L
         /** A sports addon stream needs at least this much timeline to pause and skip in it by itself. */
-        private const val OWN_MIN_MS = 60_000L
+        private const val OWN_MIN_MS = 1_000L
         /** A live sports addon stream with at least this much rewind window is paused and skipped in by itself. */
         private const val OWN_LIVE_WINDOW_MS = 5 * 60_000L
         /** This much further behind live than it normally plays counts as "behind live" in a sports addon game. */
