@@ -318,16 +318,18 @@ internal fun MuiPlayer(
                     Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> vm.playback.togglePause()
                     else -> if (!repeat) { // OK
                         when {
-                            // The scrub bar is focused: OK leaves it and goes back to the buttons.
-                            barVisible && scrubFocused -> { scrubFocused = false; scrubPreviewMs = null; barTick++ }
                             // A bar button picked with Left / Right: OK runs it.
                             barVisible && option >= 0 -> actions.getOrNull(option)?.run()
-                            // The bar is hidden: OK shows the controls, it never leaves the video.
+                            // Video (highlights / recaps) only: the scrub bar is focused, OK leaves it.
+                            isVideo && barVisible && scrubFocused -> { scrubFocused = false; scrubPreviewMs = null; barTick++ }
+                            // Video only: the bar is hidden, OK shows the controls, it never leaves the video.
                             // Back hides the bar, and Back again leaves.
-                            !barVisible -> barTick++
-                            // The bar is showing but no button is picked yet: OK does nothing;
+                            isVideo && !barVisible -> barTick++
+                            // Video only: the bar is showing but no button is picked yet, OK does nothing;
                             // Left / Right pick one.
-                            else -> Unit
+                            isVideo -> Unit
+                            // Live TV: OK leaves full screen directly, as before.
+                            else -> onExit(false)
                         }
                     }
                 }
