@@ -414,19 +414,39 @@ internal fun MuiPlayer(
                 )
             }
             MuiPanel.QUALITY -> {
-                val tracks = remember { vm.playback.videoTracks() }
-                val auto = remember { vm.playback.isVideoQualityAuto() }
+                // Fresh every time the menu opens: the tracks only exist once the player has
+                // read the stream, so a list taken earlier can be empty.
+                val tracks = vm.playback.videoTracks()
+                val auto = vm.playback.isVideoQualityAuto()
+                // A YouTube video: the heights it was published in are the real choice (the
+                // player only ever sees one file, so its own track list has nothing to pick).
+                val ytQualities = if (isVideo) vm.playback.videoQualityOptions() else emptyList()
+                val ytItems = ytQualities.map { q ->
+                    MuiItem("${q.height}p", selected = pb.videoHeight == q.height) {
+                        vm.playback.switchVideoQuality(q); panel = MuiPanel.NONE
+                    }
+                }
                 MuiMenu(
                     title = "Quality",
                     subtitle = "Picture quality",
                     onClose = { panel = MuiPanel.NONE },
-                    items = listOf(
-                        MuiItem("Auto", selected = auto) {
-                            vm.playback.pickVideoQuality(null); panel = MuiPanel.NONE
-                        }
-                    ) + tracks.map { t ->
-                        MuiItem(t.label, selected = !auto && t.selected) {
-                            vm.playback.pickVideoQuality(t); panel = MuiPanel.NONE
+                    items = if (ytItems.isNotEmpty()) {
+                        listOf(
+                            // Auto is the best published height: selected while that height is playing.
+                            MuiItem("Auto", selected = pb.videoHeight == ytQualities.firstOrNull()?.height) {
+                                ytQualities.firstOrNull()?.let { vm.playback.switchVideoQuality(it) }
+                                panel = MuiPanel.NONE
+                            }
+                        ) + ytItems
+                    } else {
+                        listOf(
+                            MuiItem("Auto", selected = auto) {
+                                vm.playback.pickVideoQuality(null); panel = MuiPanel.NONE
+                            }
+                        ) + tracks.map { t ->
+                            MuiItem(t.label, selected = !auto && t.selected) {
+                                vm.playback.pickVideoQuality(t); panel = MuiPanel.NONE
+                            }
                         }
                     },
                 )

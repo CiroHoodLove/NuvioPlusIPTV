@@ -353,6 +353,13 @@ internal class SportsVideos(
         /** The separate sound file that goes with this picture file (a YouTube video), or null. */
         fun soundFor(videoUrl: String): String? = synchronized(sounds) { sounds[videoUrl] }
 
+        /** Attach the sound file to a different picture file (a quality switch keeps the same sound). */
+        fun setSound(videoUrl: String, audioUrl: String) = rememberSound(videoUrl, audioUrl)
+
+        /** The picture qualities a YouTube video was published in, or empty. */
+        fun videoQualities(videoUrl: String): List<com.nuvio.tv.data.trailer.YouTubeVideoQuality> =
+            com.nuvio.tv.data.trailer.InAppYouTubeExtractor.videoQualitiesFor(videoUrl)
+
         /** A picked video needs working out before it plays (see [playable]). */
         fun needsResolving(ch: LiveChannel): Boolean =
             ch.sourceId == SOURCE_ID && (ch.url.startsWith(BRIGHTCOVE_SCHEME) || youTubeId(ch.url) != null)

@@ -2150,6 +2150,34 @@ class LiveTvPlaybackController @Inject constructor(
         p.trackSelectionParameters = builder.build()
     }
 
+    /** The picture qualities the playing YouTube video was published in (one per height), or empty. */
+    fun videoQualityOptions(): List<com.nuvio.tv.data.trailer.YouTubeVideoQuality> {
+        val url = currentUrl ?: return emptyList()
+        if (currentChannel?.sourceId != com.nuvio.tv.livetv.sports.SportsVideos.SOURCE_ID) return emptyList()
+        return com.nuvio.tv.livetv.sports.SportsVideos.videoQualities(url)
+    }
+
+    /**
+     * Switch the playing YouTube video to another published height, keeping the same
+     * sound file and picking up where it left off.
+     */
+    fun switchVideoQuality(quality: com.nuvio.tv.data.trailer.YouTubeVideoQuality) {
+        val p = _player ?: return
+        val ch = currentChannel ?: return
+        val oldUrl = currentUrl ?: return
+        if (quality.url == oldUrl) return
+        // The sound file goes with the new picture file, or the switch plays silent.
+        com.nuvio.tv.livetv.sports.SportsVideos.soundFor(oldUrl)?.let { sound ->
+            com.nuvio.tv.livetv.sports.SportsVideos.setSound(quality.url, sound)
+        }
+        val position = p.currentPosition.coerceAtLeast(0L)
+        currentUrl = quality.url
+        p.setMediaSource(buildMediaSource(quality.url, ch.headers, isLive = _state.value.catchupTitle == null))
+        p.prepare()
+        p.seekTo(position)
+        p.playWhenReady = true
+    }
+
     /** Saved audio choices: channel key -> "language|label|channels" (kept up to date by Live TV). */
     var channelAudio: Map<String, String> = emptyMap()
     /** Called when you pick an audio track, to remember it for that channel. */
