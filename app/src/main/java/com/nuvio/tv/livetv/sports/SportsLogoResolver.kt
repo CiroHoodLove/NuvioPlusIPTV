@@ -84,7 +84,7 @@ internal object SportsLogoResolver {
 
     private val memory = HashMap<String, Entry>()
     private val lock = Any()
-    private var loaded = false
+    @Volatile private var loaded = false
     @Volatile private var dirty = false
 
     private fun cacheFile(ctx: Context) = File(ctx.cacheDir, "sports_logo_answers.json")
@@ -126,6 +126,44 @@ internal object SportsLogoResolver {
     }
 
     private fun cacheKey(t: TeamInfo) = "${SportsLookPrefs.logoProvider}|${t.leagueId}|${t.id}|${norm(t.name)}"
+
+    // ------------------------------------------------------------------ answers without waiting
+
+    /**
+     * The answer [resolve] would give straight from memory, with no file read and no network, or null when it has to ask.
+     * A card takes this as its first value: a crest that was resolved before (this run or an earlier one, through
+     * sports_logo_answers.json) is the one drawn on the first frame, instead of the feed's crest being swapped for it a
+     * moment later (which restarted the crest's load and its shadow every time a card came back on screen).
+     */
+    fun peek(team: TeamInfo): String? {
+        if (!loaded) return null
+        val e = synchronized(lock) { memory[cacheKey(team)] } ?: return null
+        val u = e.url ?: return null
+        if (System.currentTimeMillis() - e.at >= HIT_TTL_MS) return null
+        return u.takeIf { Provider.values().any { p -> p.id == e.provider } }
+    }
+
+    /** A league's logo straight from memory (the hand-checked list, then a saved answer); null when it has to ask. */
+    fun peekLeague(leagueId: String): String? {
+        SportsLeagueLogos.urlFor(leagueId)?.let { return it }
+        if (!loaded) return null
+        val e = synchronized(lock) { memory["L|$leagueId"] } ?: return null
+        if (System.currentTimeMillis() - e.at >= HIT_TTL_MS) return null
+        return e.url
+    }
+
+    /**
+     * Reads the saved answers and the bundled crest index once, off the screen thread (they used to be read by the first card
+     * that asked, on the screen thread). Cheap to call again: it returns at once after the first time.
+     */
+    suspend fun warm(ctx: Context) {
+        if (loaded && topLogos != null) return
+        withContext(Dispatchers.IO) {
+            val app = ctx.applicationContext
+            runCatching { ensureLoaded(app) }
+            runCatching { instant(app, TeamInfo("", "", "", "", "", null, null, null, null)) }
+        }
+    }
 
     // ------------------------------------------------------------------ the public call
 
@@ -575,7 +613,7 @@ internal object SportsLogoResolver {
 
     // ------------------------------------------------------------------ instant crests for a cold start
 
-    private var topLogos: Map<List<String>, String>? = null
+    @Volatile private var topLogos: Map<List<String>, String>? = null
 
     /**
      * A crest for the big clubs and national teams straight from the bundled assets/top-logos.json (name to footylogos slug),
