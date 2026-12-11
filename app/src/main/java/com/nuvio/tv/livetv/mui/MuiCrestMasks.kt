@@ -39,8 +39,10 @@ internal object CrestMasks {
     private const val N = 128
     private val workers = Semaphore(2)
     private val shadowWorkers = Semaphore(2)
-    private val outlines = LruCache<String, Outline>(40)
-    private val shadows = LruCache<String, Bitmap>(80)
+    // Kept in memory as ALPHA_8 (16 KB each instead of 64 KB): every mask is drawn tinted with SrcIn, which uses only the
+    // alpha, so the picture is the same and four times as many fit in the same memory (fewer re-reads while scrolling).
+    private val outlines = LruCache<String, Outline>(96)
+    private val shadows = LruCache<String, Bitmap>(96)
 
     private fun hash(s: String): String =
         MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
@@ -65,7 +67,7 @@ internal object CrestMasks {
                 val plain = File(dir, "ghost_outline_$key.png")
                 val contour = File(dir, "ghost_outline_${key}_f.png")
                 val cached = when { plain.exists() -> plain to false; contour.exists() -> contour to true; else -> null }
-                cached?.let { (f, flag) -> android.graphics.BitmapFactory.decodeFile(f.path)?.let { Outline(it, flag).also { o -> outlines.put(key, o) } } }
+                cached?.let { (f, flag) -> android.graphics.BitmapFactory.decodeFile(f.path)?.let { Outline(toAlpha8(it), flag).also { o -> outlines.put(key, o) } } }
                     ?: make(ctx, url, plain, contour)?.also { outlines.put(key, it) }
             }
         }
@@ -123,12 +125,12 @@ internal object CrestMasks {
             bmp.setPixels(ring, 0, N, 0, 0, N, N)
         }
         runCatching { (if (noisy) contour else plain).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        return Outline(bmp, noisy)
+        return Outline(toAlpha8(bmp), noisy)
     }
 
     // ------------------------------------------------------------------ ghost (silhouette, outline as the fallback)
 
-    private val silhouettes = LruCache<String, Outline>(40)
+    private val silhouettes = LruCache<String, Outline>(96)
 
     /**
      * What the Split Ghost card draws for one half: the team's monochrome footylogos crest (white, solid), or the crest's own
@@ -152,13 +154,61 @@ internal object CrestMasks {
     private val svgUrls = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private fun svgUrlOf(app: Context, team: TeamInfo): String? {
+        loadIndex(app)
         val known = svgUrls[team.key] ?: run {
             val slug = SportsLogoResolver.footySlug(app, team)
             val u = if (slug == null) "" else "https://assets.footylogos.com/logos/$slug-white-logo-footylogos.svg"
             svgUrls[team.key] = u
+            indexChanged(app)
             u
         }
         return if (known.isEmpty()) null else known
+    }
+
+    // The team -> white-version lookups above, kept in a small JSON file (ghost_index.json in the cache) so the next start does
+    // not parse the bundled index and fuzzy-match every team again before a ghost can be shown. Only addresses, never images.
+    // Made again after an app update (the bundled index may have changed) and after a month.
+    private const val INDEX_FILE = "ghost_index.json"
+    private const val INDEX_TTL_MS = 30L * 24 * 3_600_000
+    private const val INDEX_MAX = 4_000
+    @Volatile private var indexLoaded = false
+    @Volatile private var indexSaveQueued = false
+
+    private fun appStamp(app: Context): Long =
+        runCatching { app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime }.getOrDefault(0L)
+
+    private fun loadIndex(app: Context) {
+        if (indexLoaded) return
+        synchronized(svgUrls) {
+            if (indexLoaded) return
+            runCatching {
+                val f = File(app.cacheDir, INDEX_FILE)
+                if (!f.exists()) return@runCatching
+                val o = org.json.JSONObject(f.readText())
+                if (o.optLong("app") != appStamp(app) || System.currentTimeMillis() - o.optLong("at") > INDEX_TTL_MS) return@runCatching
+                val m = o.optJSONObject("t") ?: return@runCatching
+                for (k in m.keys()) svgUrls.putIfAbsent(k, m.optString(k))
+            }
+            indexLoaded = true
+        }
+    }
+
+    private fun indexChanged(app: Context) {
+        if (indexSaveQueued) return
+        indexSaveQueued = true
+        scope.launch {
+            delay(5_000)
+            indexSaveQueued = false
+            runCatching {
+                val m = org.json.JSONObject()
+                svgUrls.entries.take(INDEX_MAX).forEach { (k, v) -> m.put(k, v) }
+                val o = org.json.JSONObject().put("app", appStamp(app)).put("at", System.currentTimeMillis()).put("t", m)
+                val f = File(app.cacheDir, INDEX_FILE)
+                val tmp = File(app.cacheDir, "$INDEX_FILE.tmp")
+                tmp.writeText(o.toString())
+                if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+            }
+        }
     }
 
     /** Memory, then the PNG on disk: no network. */
@@ -167,7 +217,7 @@ internal object CrestMasks {
         silhouettes.get(key)?.let { return it }
         val f = File(app.cacheDir, "ghost_silhouette_$key.png")
         val disk = if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path) else null
-        return disk?.let { Outline(it, false).also { o -> silhouettes.put(key, o) } }
+        return disk?.let { Outline(toAlpha8(it), false).also { o -> silhouettes.put(key, o) } }
     }
 
     /** The white SVG at 128 x 128 through Coil, kept in memory and on disk. Called only by the background worker. */
@@ -176,7 +226,7 @@ internal object CrestMasks {
         val bmp = working(app, svg) ?: return null
         val f = File(app.cacheDir, "ghost_silhouette_${hash(svg)}.png")
         runCatching { f.outputStream().use { o -> bmp.compress(Bitmap.CompressFormat.PNG, 100, o) } }
-        return Outline(bmp, false).also { silhouettes.put(hash(svg), it) }
+        return Outline(toAlpha8(bmp), false).also { silhouettes.put(hash(svg), it) }
     }
 
     /** The outline already made (memory, then disk): no network. */
@@ -186,7 +236,65 @@ internal object CrestMasks {
         val plain = File(app.cacheDir, "ghost_outline_$key.png")
         val contour = File(app.cacheDir, "ghost_outline_${key}_f.png")
         val (file, flag) = when { plain.exists() -> plain to false; contour.exists() -> contour to true; else -> return null }
-        return android.graphics.BitmapFactory.decodeFile(file.path)?.let { Outline(it, flag).also { o -> outlines.put(key, o) } }
+        return android.graphics.BitmapFactory.decodeFile(file.path)?.let { Outline(toAlpha8(it), flag).also { o -> outlines.put(key, o) } }
+    }
+
+    // ------------------------------------------------------------------ answers without waiting (memory only)
+
+    /**
+     * The ghost [ghost] would answer with, if it is already in memory: no file, no network, safe on the screen thread. A card
+     * takes it as its first value, so a ghost seen before is there on the first frame (it used to start empty every time a
+     * card was drawn again, and popped in a moment later). Null: not known yet, [ghost] works it out as before.
+     */
+    fun peekGhost(team: TeamInfo?, url: String): Outline? {
+        if (team != null) {
+            val svg = svgUrls[team.key] ?: return null
+            if (svg.isNotEmpty()) return silhouettes.get(hash(svg))
+        }
+        return outlines.get(hash(url))
+    }
+
+    /** The crest's shadow if it is already in memory (see [shadow]). */
+    fun peekShadow(url: String): Bitmap? = shadows.get(hash(url))
+
+    /** The crest's shadow from memory or its small PNG on disk; never makes one (no network, no second fetch of the crest). */
+    suspend fun shadowStored(ctx: Context, url: String): Bitmap? {
+        val key = hash(url)
+        shadows.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val f = File(ctx.cacheDir, "crest_shadow_$key.png")
+            if (!f.exists()) return@withContext null
+            android.graphics.BitmapFactory.decodeFile(f.path)?.let { toAlpha8(it) }?.also { shadows.put(key, it) }
+        }
+    }
+
+    private var prewarmJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Bounded read-ahead for the cards about to come on screen: ghosts ([ghosts]: team and feed crest) and shadows
+     * ([shadows]: the crest addresses), from the files already on disk into memory. Nothing is fetched or made here (the
+     * network and the mask making stay with the cards on screen); it runs one file at a time on a background thread, waits
+     * while a video plays, and a newer list replaces an older one. At most [limit] of each.
+     */
+    fun prewarm(ctx: Context, ghosts: List<Pair<TeamInfo?, String>>, shadows: List<String>, limit: Int = 32) {
+        val app = ctx.applicationContext
+        val g = ghosts.distinct().take(limit)
+        val s = shadows.distinct().take(limit)
+        if (g.isEmpty() && s.isEmpty()) return
+        prewarmJob?.cancel()
+        prewarmJob = scope.launch(Dispatchers.IO) {
+            for ((team, url) in g) {
+                while (PlaybackDecodeGate.playing) delay(PLAYING_POLL_MS)
+                runCatching {
+                    val svg = team?.let { svgUrlOf(app, it) }
+                    if (svg != null) silhouetteCached(app, svg) else outlineCached(app, url)
+                }
+            }
+            for (url in s) {
+                while (PlaybackDecodeGate.playing) delay(PLAYING_POLL_MS)
+                runCatching { shadowStored(app, url) }
+            }
+        }
     }
 
     // The one worker. A card that needs a ghost which is not cached yet joins this queue; the worker makes them one at a time,
