@@ -60,6 +60,12 @@ internal fun HighlightsRow(league: League?, onPlay: (SportsHighlights.Clip) -> U
                             Box(Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 8.dp, vertical = 2.dp)) {
                                 MuiText(c.kind.label, size = 11, weight = androidx.compose.ui.text.font.FontWeight.Black)
                             }
+                            // A YouTube Short: a small vertical-video mark in the free top corner (an icon, no words over the picture).
+                            if (c.short) {
+                                Box(Modifier.align(Alignment.TopEnd).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 5.dp, vertical = 3.dp)) {
+                                    Icon(ShortsGlyph, contentDescription = "YouTube Short", tint = Color.White, modifier = Modifier.size(14.dp))
+                                }
+                            }
                             c.seconds?.let { s ->
                                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xB3000000)).padding(horizontal = 6.dp, vertical = 2.dp)) {
                                     MuiText("%d:%02d".format(s / 60, s % 60), size = 12)
@@ -76,4 +82,18 @@ internal fun HighlightsRow(league: League?, onPlay: (SportsHighlights.Clip) -> U
             }
         }
     }
+}
+
+/** A phone-shaped frame with a play mark: "a vertical video" (YouTube Shorts), drawn here rather than shipped as an asset. */
+private val ShortsGlyph: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder("Short", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes("M8,2h8a3,3 0 0,1 3,3v14a3,3 0 0,1 -3,3h-8a3,3 0 0,1 -3,-3v-14a3,3 0 0,1 3,-3z"),
+            fill = null, stroke = androidx.compose.ui.graphics.SolidColor(Color.White), strokeLineWidth = 2f,
+        )
+        addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes("M10,8.5v7l5.5,-3.5z"),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.White),
+        )
+    }.build()
 }
