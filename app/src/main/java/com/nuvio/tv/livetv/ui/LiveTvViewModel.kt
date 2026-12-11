@@ -20,6 +20,8 @@ import com.nuvio.tv.livetv.player.LivePlaybackState
 import com.nuvio.tv.livetv.player.LiveTvPlaybackController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -114,6 +116,9 @@ data class LiveTvUiState(
 
 /** "Until I stop it" recordings still end after this long, so a forgotten one can't fill the drive. */
 private const val UNTIL_STOPPED_MAX_MS = 12 * 60 * 60_000L
+
+/** How long the list must stay the same before the soft-launch copy is written. */
+private const val SOFT_LAUNCH_SAVE_DELAY_MS = 4_000L
 
 @HiltViewModel
 class LiveTvViewModel @Inject constructor(
@@ -318,7 +323,7 @@ class LiveTvViewModel @Inject constructor(
         if (options.groupDuplicateChannels) GuideStations.build(channels, options, sources) else null
     }.flowOn(Dispatchers.Default)
 
-    val uiState: StateFlow<LiveTvUiState> = combine(
+    private val builtUiState = combine(
         // Only what the lists use: saving the last channel, its picture quality or audio track
         // (on every channel change) used to rebuild every list over every channel, right when a
         // slower box needed its processor to start the new channel.
@@ -331,7 +336,75 @@ class LiveTvViewModel @Inject constructor(
         stationIndex
     ) { (channels, user, s), groupIdRaw, query, hasSrc, stations ->
         buildUi(channels, user, s, groupIdRaw, query, hasSrc, stations = stations.takeIf { s.groupDuplicateChannels })
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, LiveTvUiState())
+    }.flowOn(Dispatchers.Default)
+
+    /**
+     * Soft launch (see [com.nuvio.tv.livetv.data.LiveTvSoftLaunch]): the list as it was last shown, read from the device on a
+     * cold start, shown until the real list is built from the playlist (which then replaces it, never to come back).
+     */
+    private val softLaunch = MutableStateFlow<LiveTvUiState?>(null)
+    @Volatile private var softRetired = false
+
+    val uiState: StateFlow<LiveTvUiState> = combine(
+        builtUiState.map<LiveTvUiState, LiveTvUiState?> { it }.onStart { emit(null) },
+        softLaunch,
+        repository.status.map { it.loadedOnce }.distinctUntilChanged(),
+    ) { built, soft, loadedOnce ->
+        val realReady = built != null && (built.allVisibleChannels.isNotEmpty() || loadedOnce || !built.hasSources)
+        if (realReady || loadedOnce) softRetired = true
+        if (soft != null && !softRetired) soft else built ?: LiveTvUiState()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveTvUiState())
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun startSoftLaunch() {
+        // Read: only on a cold start (the channels aren't in memory yet) and only for the same live playlists.
+        viewModelScope.launch(Dispatchers.IO) {
+            if (repository.channels.value.isNotEmpty()) { softRetired = true; return@launch }
+            val file = repository.softLaunchFile() ?: return@launch
+            val key = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.playlistsKey(prefs.playlists.first().filter { it.liveEnabled }.map { it.id })
+            val snap = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.read(file, key) ?: return@launch
+            if (softRetired || repository.channels.value.isNotEmpty()) return@launch
+            softLaunch.value = LiveTvUiState(
+                groups = snap.groups, selectedGroupId = snap.selectedGroupId, channels = snap.channels,
+                hasSources = true, orderableGroupIds = snap.orderableGroupIds, defaultGroupId = snap.defaultGroupId,
+            )
+        }
+        // Retired: the snapshot is let go once the real list is on screen.
+        viewModelScope.launch { uiState.first { softRetired }; softLaunch.value = null }
+        // Write: once the real list has settled (a few seconds without change), only when what is shown changed, and only
+        // for the group Live TV opens on, so the next start shows what it will open on. Never while a search is shown or a
+        // locked group is unlocked (the snapshot is the list as anyone would see it before the PIN).
+        viewModelScope.launch {
+            var lastSig = 0
+            uiState.debounce(SOFT_LAUNCH_SAVE_DELAY_MS).collect { ui ->
+                if (!softRetired || !ui.hasSources || ui.groups.isEmpty() || ui.channels.isEmpty()) return@collect
+                if (ui.searchQuery.isNotBlank() || ui.selectedGroupId == ChannelGroup.SEARCH) return@collect
+                if (com.nuvio.tv.livetv.parental.ParentalControls.unlocked.value.isNotEmpty()) return@collect
+                if (ui.groups.any { it.id == ui.selectedGroupId && it.locked }) return@collect
+                if (settings.value.openGroup != OpenGroup.LAST && ui.selectedGroupId != openingGroupId(ui)) return@collect
+                val shown = ui.channels.take(com.nuvio.tv.livetv.data.LiveTvSoftLaunch.MAX_CHANNELS)
+                val sig = withContext(Dispatchers.Default) {
+                    var h = ui.selectedGroupId.hashCode()
+                    ui.groups.forEach { g -> h = 31 * h + g.hashCode() }
+                    shown.forEach { c -> h = 31 * h + c.hashCode() }
+                    31 * h + ui.orderableGroupIds.hashCode()
+                }
+                if (sig == lastSig) return@collect
+                lastSig = sig
+                withContext(Dispatchers.IO) {
+                    val file = repository.softLaunchFile() ?: return@withContext
+                    val key = com.nuvio.tv.livetv.data.LiveTvSoftLaunch.playlistsKey(prefs.playlists.first().filter { it.liveEnabled }.map { it.id })
+                    com.nuvio.tv.livetv.data.LiveTvSoftLaunch.write(
+                        file, key,
+                        com.nuvio.tv.livetv.data.LiveTvSoftLaunch.Snapshot(ui.groups, ui.selectedGroupId, ui.defaultGroupId, ui.orderableGroupIds, shown),
+                    )
+                }
+            }
+        }
+    }
+
+    // After uiState above: an init block runs in the order it is written, and this one needs uiState.
+    init { startSoftLaunch() }
 
     /** Channels by backup name (see [backupName]), worked out once for the whole app; null until then. */
     private val backupIndex: Map<String, List<LiveChannel>>? get() = hooks.backupIndex
@@ -739,6 +812,12 @@ class LiveTvViewModel @Inject constructor(
      */
     suspend fun groupToShow(channel: LiveChannel): String? {
         val ui = awaitGroups() ?: uiState.value
+        // A channel started from a Sports match card: its own category (the playlist group it belongs to), with it
+        // selected. It used to land on All channels: the last group (often All channels, which holds every channel) or
+        // groupFor(), which answers All channels whenever that group is shown.
+        if (com.nuvio.tv.livetv.sports.SportsLaunch.pickedGame(channel.key) != null) {
+            ui.groups.firstOrNull { it.id == channel.groupId && !it.special && !it.locked }?.let { return it.id }
+        }
         val user = prefs.userState.first()
         val last = user.lastGroupId
         if (last != null && ui.groups.any { it.id == last } && channelInGroup(channel, last, user)) return last
