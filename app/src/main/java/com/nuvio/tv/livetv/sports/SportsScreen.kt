@@ -1013,6 +1013,14 @@ private fun SportsHub(
     val latestPage by viewModel.pageData.collectAsStateWithLifecycle()
     val pageData = sportsPageFor(pageQuery, latestPage)
     val pageReady = pageData != null
+    // A league page: its league is asked for straight away, and until its games have been read the page shows that it is
+    // loading, not that there are no games (20 seconds at most).
+    val readyLeagues by viewModel.repo.readyLeagues.collectAsStateWithLifecycle()
+    LaunchedEffect(leaguePick) { viewModel.repo.focusLeague(leaguePick) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { viewModel.repo.focusLeague(null) } }
+    var leagueWaitOver by remember(leaguePick) { mutableStateOf(false) }
+    LaunchedEffect(leaguePick) { kotlinx.coroutines.delay(20_000); leagueWaitOver = true }
+    val leaguePending = !leagueWaitOver && pageData?.league?.let { !viewModel.repo.leagueSettled(it, readyLeagues) } == true
     val dayEvents = pageData?.dayEvents.orEmpty()
     // Keep the sport buttons attached while picking one of them; only the games wait. Their
     // choices don't depend on allSportPick, and a different day's choices must not carry over.
@@ -1238,7 +1246,7 @@ private fun SportsHub(
             settings = settings,
             now = now,
             use24h = use24h,
-            loading = !pageReady || (loading && events.isEmpty()),
+            loading = !pageReady || ((loading || leaguePending) && events.isEmpty()),
             hasChannels = hasChannels,
             playingKey = playingKey,
             listState = listState,
