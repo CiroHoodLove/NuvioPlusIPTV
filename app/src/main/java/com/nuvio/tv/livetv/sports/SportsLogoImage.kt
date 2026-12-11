@@ -32,6 +32,10 @@ internal object SportsImages {
     /** http:// is upgraded to https:// (the hosts all serve both, and a plain request is refused on newer Android). */
     fun secure(url: String): String = if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
 
+    /** The image request a fixed [px] slot uses for [data] (see SportsLogoImage's exactSize); also used to read ahead. */
+    fun request(ctx: android.content.Context, data: String, px: Int): coil3.request.ImageRequest =
+        coil3.request.ImageRequest.Builder(ctx).data(data).size(px, px).precision(coil3.size.Precision.INEXACT).build()
+
     fun sized(rawUrl: String, px: Int): String? {
         if (px <= 0) return null
         val url = secure(rawUrl)
@@ -68,12 +72,21 @@ internal fun SportsLogoImage(
     placeholder: Painter? = null,
     /** Called once the logo is on screen (nothing by default). */
     onSuccess: (() -> Unit)? = null,
+    /**
+     * The slot is exactly [size] (the modifier is [size] too): the request carries that size, so a logo already in the image
+     * memory cache is drawn on the very first frame (with the size known up front Coil answers from memory at once, instead
+     * of waiting for the layout and showing the placeholder for a frame). Same pixels, same scaling.
+     */
+    exactSize: Boolean = false,
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     val small = remember(url, px) { SportsImages.sized(url, px) }
     var smallFailed by remember(url) { mutableStateOf(false) }
+    val data = if (small != null && !smallFailed) small else SportsImages.secure(url)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val model: Any = if (exactSize) remember(data, px) { SportsImages.request(ctx, data, px) } else data
     AsyncImage(
-        model = if (small != null && !smallFailed) small else SportsImages.secure(url),
+        model = model,
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = modifier,
