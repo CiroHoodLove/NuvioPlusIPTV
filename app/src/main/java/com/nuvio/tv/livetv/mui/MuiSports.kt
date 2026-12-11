@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Check
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -204,7 +205,29 @@ internal fun MuiSportsScreen(
 
     DisposableEffect(Unit) {
         vm.repo.setViewing(true)
-        onDispose { vm.repo.setViewing(false) }
+        onDispose { vm.repo.setViewing(false); vm.repo.focusLeague(null) }
+    }
+    // The logo answers and the bundled crest index, read once in the background (the first card used to read them on the
+    // screen thread), so crests seen before are there on the first frame.
+    LaunchedEffect(Unit) { runCatching { SportsLogoResolver.warm(ctx) } }
+    // A league page: its league is asked for straight away (and kept fresh while open). Until its games have been read the
+    // page says it is loading (never "No ... matches" before it knows), for 20 seconds at most.
+    val readyLeagues = vm.repo.readyLeagues.collectAsStateWithLifecycle()
+    LaunchedEffect(leaguePick) { vm.repo.focusLeague(leaguePick) }
+    var leagueWaitOver by remember(leaguePick, sportPick) { mutableStateOf(false) }
+    LaunchedEffect(leaguePick, sportPick) { delay(LEAGUE_WAIT_MS); leagueWaitOver = true }
+    // Read through derivedStateOf: the screen recomposes when this page's answer flips, not each time any league is read.
+    val pageLeague = data?.league; val pageSport = data?.allSport; val pageSportLeagues = data?.sportLeagues
+    val leagueLoading by remember(pageLeague, pageSport, pageSportLeagues) {
+        androidx.compose.runtime.derivedStateOf { data?.let { leaguePending(vm, it, readyLeagues.value) } == true }
+    }
+    // The Table button: shown only for a league known to have a table; an unknown league is checked once, after a moment.
+    val tableFor = data?.league
+    var leagueHasTable by remember(tableFor) { mutableStateOf(tableFor?.let { vm.repo.tableSupport(it) } == true) }
+    LaunchedEffect(tableFor) {
+        val id = tableFor ?: return@LaunchedEffect
+        if (vm.repo.tableSupport(id) == null) delay(1_500)
+        leagueHasTable = runCatching { vm.repo.checkTable(id) }.getOrDefault(false)
     }
     // A game opened from another page (the Calendar, a reminder): its drawer opens straight away.
     var origin by remember { mutableStateOf<SportsLaunch.Origin?>(null) }
@@ -323,7 +346,9 @@ internal fun MuiSportsScreen(
                             onOpen = { drawer = it },
                             onLeague = { leaguePick = it.id },
                             onSeeAll = { view = "leagues" },
-                            onTable = { id -> tableLeague = id; view = "tables" })
+                            onTable = { id -> tableLeague = id; view = "tables" },
+                            pending = leagueLoading && !leagueWaitOver,
+                            hasTable = leagueHasTable)
                     }
                 }
             }
@@ -605,7 +630,9 @@ internal fun rememberLeagueLogo(league: League?): String? {
     SportsLeagueLogos.install(ctx.applicationContext)
     val feed = league?.let { SportsFeeds.leagueLogos[it.id] }
     val gen = SportsLogoResolver.generation
-    val resolved by androidx.compose.runtime.produceState<String?>(null, league?.id, feed, gen) {
+    // Starts from the answer already in memory (if any), so a logo seen before doesn't swap from the feed's a moment later.
+    val known = remember(league?.id, gen) { league?.let { SportsLogoResolver.peekLeague(it.id) } }
+    val resolved by androidx.compose.runtime.produceState(known, league?.id, feed, gen) {
         value = if (league == null) null else runCatching { com.nuvio.tv.livetv.sports.LeagueLogoResolver.resolve(ctx, league.id, league.name, feed) }.getOrNull()
     }
     return resolved ?: feed
@@ -616,7 +643,11 @@ internal fun rememberTeamLogoUrl(team: TeamInfo): String? {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val gen = SportsLogoResolver.generation
     val choice = SportsLookPrefs.logoProvider
-    val resolved by androidx.compose.runtime.produceState<String?>(null, team.key, team.name, gen, choice) {
+    // The first value is the answer already in memory (saved in sports_logo_answers.json and read in the background when
+    // Sports opens). It used to start empty, so a card drawn again (scrolled back to) showed the feed's crest first and then
+    // swapped to the resolved one: the crest loaded twice and its shadow started over. Same answer, now from the first frame.
+    val known = remember(team.key, team.name, gen, choice) { SportsLogoResolver.peek(team) }
+    val resolved by androidx.compose.runtime.produceState(known, team.key, team.name, gen, choice) {
         value = runCatching { SportsLogoResolver.resolve(ctx, team)?.url }.getOrNull()
     }
     return resolved ?: SportsLogoResolver.instant(ctx, team) ?: team.logo
@@ -628,14 +659,23 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false, haloAl
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         val url = rememberTeamLogoUrl(team)
         if (!url.isNullOrBlank()) {
-            // The shadow below is a second fetch of the same crest, so it waits until the crest itself is on screen: the real
-            // logos get the network and the decoder first.
+            // Making a shadow is a second fetch of the same crest, so that still waits until the crest itself is on screen (the
+            // real logos get the network and the decoder first). A shadow made before is used at once: from memory on the first
+            // frame, else from its small file on disk.
             var crestShown by remember(url) { mutableStateOf(false) }
             // A shadow in the crest's own shape (cards only): its alpha, blurred, a little lower, tinted black. No disc, no glow.
-            if (halo && crestShown) {
+            if (halo) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                val mask by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, url) { value = runCatching { CrestMasks.shadow(ctx, url) }.getOrNull() }
-                mask?.let {
+                val stored = remember(url) { CrestMasks.peekShadow(url) }
+                val mask by androidx.compose.runtime.produceState(stored, url) {
+                    if (value == null) value = runCatching { CrestMasks.shadowStored(ctx, url) }.getOrNull()
+                    if (value == null) {
+                        androidx.compose.runtime.snapshotFlow { crestShown }.first { it }
+                        value = runCatching { CrestMasks.shadow(ctx, url) }.getOrNull()
+                    }
+                }
+                // Drawn together with the crest, as before (never under the placeholder).
+                mask?.takeIf { crestShown }?.let {
                     androidx.compose.foundation.Image(
                         bitmap = it.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit,
                         alpha = (haloAlpha ?: 0.28f).coerceIn(0.25f, 0.30f),
@@ -645,7 +685,7 @@ internal fun MuiTeamLogo(team: TeamInfo, size: Dp, halo: Boolean = false, haloAl
                 }
             }
             // The crest as it is: full colour, centred, nothing drawn under it.
-            SportsLogoImage(url, size, team.name, placeholder = if (halo) com.nuvio.tv.livetv.sports.LogoSkeleton else null, onSuccess = { crestShown = true })
+            SportsLogoImage(url, size, team.name, placeholder = if (halo) com.nuvio.tv.livetv.sports.LogoSkeleton else null, onSuccess = { crestShown = true }, exactSize = true)
         } else {
             Box(Modifier.fillMaxSize().clip(CircleShape).badgeGradient(c), contentAlignment = Alignment.Center) {
                 MuiText(team.abbr.take(3), size = (size.value / 3.2f).toInt().coerceAtLeast(10), weight = FontWeight.Black)
@@ -678,7 +718,7 @@ private fun sportsOf(events: List<SportsEvent>): List<Sport> =
     events.mapNotNull { SportsCatalog.league(it.leagueId)?.sport }.distinct()
 
 @Composable
-private fun LeagueHeader(league: League, onTable: (String) -> Unit) {
+private fun LeagueHeader(league: League, onTable: ((String) -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 48.dp)) {
         LeagueDisc(league, 96.dp)
         Spacer(Modifier.width(22.dp))
@@ -686,7 +726,8 @@ private fun LeagueHeader(league: League, onTable: (String) -> Unit) {
             MuiText(league.name, size = 38, strong = true)
             MuiText(league.sport.label, size = 20, color = Mui.Dim)
         }
-        MuiPill(stringResource(R.string.mui_table), false, vector = Icons.Filled.EmojiEvents, onClick = { onTable(league.id) })
+        // Only for a league that has a table (see SportsRepository.tableSupport): no button that waits forever.
+        if (onTable != null) MuiPill(stringResource(R.string.mui_table), false, vector = Icons.Filled.EmojiEvents, onClick = { onTable(league.id) })
     }
 }
 
@@ -736,6 +777,10 @@ private fun Sections(
     onTable: (String) -> Unit,
     /** The "Highlights & Recaps" row of a league (see HighlightsRow); drawn for a picked league or sport. */
     highlights: @Composable (League?) -> Unit = {},
+    /** The picked league's (or sport's) games are still being read: say so, not "No ... matches". */
+    pending: Boolean = false,
+    /** The picked league has a table (the header offers it only then). */
+    hasTable: Boolean = false,
 ) {
     val leagueObj = d.league?.let { SportsCatalog.league(it) }
     val pickedSport = leagueObj?.sport ?: Sport.values().firstOrNull { it.name == d.allSport }
@@ -763,20 +808,32 @@ private fun Sections(
         stringResource(R.string.mui_upcoming_events) to keep(s.upcoming).filter { !it.hasTime || it.startMs >= now - 3 * 3_600_000L }.sortedBy { it.startMs },
         stringResource(R.string.mui_finished) to keep(s.finished),
     ).filter { it.second.isNotEmpty() }
+    // Read-ahead (bounded): the first cards of each row get their crests, shadows and ghosts from the files already on the
+    // device into memory, so the cards you scroll to are ready instead of loading in (see readAheadCards).
+    val readCtx = androidx.compose.ui.platform.LocalContext.current
+    val readDensity = androidx.compose.ui.platform.LocalDensity.current
+    val readAhead = remember(groups) { groups.flatMap { (_, l) -> l.take(READ_AHEAD_PER_ROW) }.distinctBy { it.id }.take(READ_AHEAD_CARDS) }
+    LaunchedEffect(readAhead.map { it.id }) {
+        val style = CardStyles.current
+        val crestPx = with(readDensity) { (CARD_H * CardLook.cfg(style).crest.toFloat()).roundToPx() }
+        readAheadCards(readCtx, readAhead, crestPx, CardStyles.hasGhost(style))
+    }
     val circles = d.allSport == Sport.FOOTBALL.name
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val dateFmt = remember { SimpleDateFormat("EEEE d MMMM", Locale.getDefault()) }
     val cardDate = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().glowRoom(), state = listState, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(start = GLOW_ROOM, bottom = 60.dp)) {
-        if (leagueObj != null) item(key = "league-head") { LeagueHeader(leagueObj, onTable) }
+        if (leagueObj != null) item(key = "league-head") { LeagueHeader(leagueObj, if (hasTable) onTable else null) }
         if (leagueObj == null && circles && d.sportLeagues.isNotEmpty()) item(key = "league-circles") {
             LazyRow(Modifier.glowRoom(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = ROW_END) {
                 items(d.sportLeagues.take(7), key = { it.id }) { l -> LeagueBubble(l, l.name, LEAGUE_D, Modifier.width(136.dp)) { onLeague(l) } }
                 item { LeagueBubble(null, stringResource(R.string.mui_see_all), LEAGUE_D, Modifier.width(136.dp), icon = Icons.Filled.ChevronRight, onClick = onSeeAll) }
             }
         }
-        if (groups.isEmpty() && pickedSport != null) {
+        if (groups.isEmpty() && pending) {
+            item(key = "league-loading") { Note(stringResource(R.string.mui_loading_scores)) }
+        } else if (groups.isEmpty() && pickedSport != null) {
             // Nothing of this sport (or league) on this day: say so, for that day only. No card of another day is
             // listed under the message (a card for a later date under "No matches" reads as a contradiction).
             item(key = "no-fights") {
@@ -1361,13 +1418,14 @@ private fun MuiTables(
     }
     if (current == null) return
     val league = SportsCatalog.league(current)
-    val st by produceState<Standings?>(null, current) {
-        value = null
-        value = vm.repo.standings(current)
+    // Done (true) once the answer is in: a league with no table then says so, instead of "Loading" for ever.
+    val st by produceState<Pair<Boolean, Standings?>>(false to null, current) {
+        value = false to null
+        value = true to runCatching { vm.repo.standings(current) }.getOrNull()
     }
     MuiText(league?.name ?: "", size = 20, weight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-    val table = st
-    if (table == null) { Note("Loading the table…"); return }
+    val table = st.second
+    if (table == null) { Note(if (st.first) "No table for ${league?.name ?: "this league"}." else "Loading the table…"); return }
     val cols = table.columns.take(8)
     LazyColumn(Modifier.fillMaxSize().padding(end = 48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         table.groups.forEach { g ->
@@ -1561,5 +1619,45 @@ private fun MatchCardLeagueMark(
         }
     } else {
         MuiText(league.short, size = 13, weight = FontWeight.Black, modifier = modifier)
+    }
+}
+
+private const val LEAGUE_WAIT_MS = 20_000L
+
+/** The page's picked league (or, with only a sport picked, all of that sport's leagues) has no games read yet. */
+private fun leaguePending(vm: SportsViewModel, d: com.nuvio.tv.livetv.sports.SportsPageData, ready: Set<String>): Boolean {
+    d.league?.let { return !vm.repo.leagueSettled(it, ready) }
+    if (d.allSport == null || d.sportLeagues.isEmpty()) return false
+    return d.sportLeagues.none { vm.repo.leagueSettled(it.id, ready) }
+}
+
+private const val READ_AHEAD_PER_ROW = 10
+private const val READ_AHEAD_CARDS = 24
+
+/**
+ * Brings the given cards' crests (into the image memory cache), shadows and ghosts (into the mask caches) from the device's
+ * own files, one at a time, after the cards on screen had their turn. Never the network: a crest or mask not on the device
+ * yet is still fetched by its card when it is drawn, as before. Stops while a video plays. Cancelled when the list changes.
+ */
+private suspend fun readAheadCards(ctx: android.content.Context, events: List<SportsEvent>, crestPx: Int, ghosts: Boolean) {
+    if (events.isEmpty() || crestPx <= 0) return
+    delay(400)
+    runCatching { SportsLogoResolver.warm(ctx) }
+    val teams = events.flatMap { ev ->
+        val sport = SportsCatalog.league(ev.leagueId)?.sport ?: Sport.OTHER
+        val sides = ev.ordered(sport)
+        if (sides.size == 2 && sport != Sport.TENNIS) sides.map { it.team } else emptyList()
+    }.distinctBy { it.key }
+    // The same address the card will use (see rememberTeamLogoUrl).
+    val crests = teams.mapNotNull { t -> (SportsLogoResolver.peek(t) ?: SportsLogoResolver.instant(ctx, t) ?: t.logo)?.takeIf { it.isNotBlank() } }.distinct()
+    CrestMasks.prewarm(ctx, if (ghosts) teams.mapNotNull { t -> t.logo?.takeIf { it.isNotBlank() }?.let { t to it } } else emptyList(), crests, limit = READ_AHEAD_CARDS * 2)
+    val loader = coil3.SingletonImageLoader.get(ctx)
+    for (u in crests) {
+        if (com.nuvio.tv.core.image.PlaybackDecodeGate.playing) return
+        val data = com.nuvio.tv.livetv.sports.SportsImages.sized(u, crestPx) ?: com.nuvio.tv.livetv.sports.SportsImages.secure(u)
+        val req = com.nuvio.tv.livetv.sports.SportsImages.request(ctx, data, crestPx).newBuilder()
+            .networkCachePolicy(coil3.request.CachePolicy.DISABLED)
+            .build()
+        runCatching { loader.execute(req) }
     }
 }
