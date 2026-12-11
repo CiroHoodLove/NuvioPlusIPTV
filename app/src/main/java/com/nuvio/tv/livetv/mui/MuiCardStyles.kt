@@ -42,6 +42,10 @@ import kotlin.math.sin
 /** The design the user picked in Sports settings (Gradient, Gradient 2, Split, Split Ghost, Studio). */
 internal object CardStyles {
     val current: CardStyle get() = CardStyle.of(SportsLookPrefs.cardDesign)
+
+    /** Whether [style] draws ghost crests (Split Ghost), so the read-ahead only prepares ghosts when they are drawn. */
+    fun hasGhost(style: CardStyle): Boolean =
+        cardArt(style, doubleArrayOf(0.5, 0.5, 0.5), doubleArrayOf(0.5, 0.5, 0.5)).layers.any { it is Layer.Ghost }
 }
 
 private fun rgbOf(c: Color) = doubleArrayOf(c.red.toDouble(), c.green.toDouble(), c.blue.toDouble())
@@ -136,8 +140,10 @@ private fun androidx.compose.foundation.layout.BoxScope.GhostCrest(team: TeamInf
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // Drawing never fetches: the mask is the one already in memory or on disk, or the next one the single background worker makes
     // (see CrestMasks.ghost). Until then the half shows no ghost, and the outline is used only when there is no white version.
-    val mask by androidx.compose.runtime.produceState<CrestMasks.Outline?>(null, url, team?.key) {
-        value = runCatching { CrestMasks.ghost(ctx, team, url) }.getOrNull()
+    // A ghost already in memory is there on the first frame (it used to start empty each time the card was drawn again).
+    val known = androidx.compose.runtime.remember(url, team?.key) { CrestMasks.peekGhost(team, url) }
+    val mask by androidx.compose.runtime.produceState(known, url, team?.key) {
+        if (value == null) value = runCatching { CrestMasks.ghost(ctx, team, url) }.getOrNull()
     }
     val o = mask ?: return
     val alpha = when {
