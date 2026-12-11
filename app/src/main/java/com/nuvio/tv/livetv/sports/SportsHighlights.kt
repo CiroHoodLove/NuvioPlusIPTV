@@ -33,12 +33,14 @@ internal object SportsHighlights {
         val url: String,
         val from: String,
         val publishedMs: Long,
+        /** A YouTube Short (a vertical clip): the card marks it with a small icon. */
+        val short: Boolean = false,
     ) {
         /** The same clip as the video the player already knows how to open. */
         fun asVideo() = SportsVideos.Video(
             id = id, title = title,
             kind = when (kind) { ClipKind.RECAP -> SportsVideos.Kind.RECAP; ClipKind.HIGHLIGHTS -> SportsVideos.Kind.HIGHLIGHTS; else -> SportsVideos.Kind.PLAY },
-            from = from, seconds = seconds, url = url,
+            from = from, seconds = seconds, url = url, short = short,
         )
     }
 
@@ -71,6 +73,15 @@ internal object SportsHighlights {
         Regex("basketball/nba$|^nba$", RegexOption.IGNORE_CASE) to listOf("UCWJ2lWNubArHWmf3FIHbfcQ" to "NBA"),
         Regex("formula 1|\\bf1\\b|racing/f1", RegexOption.IGNORE_CASE) to listOf("UCB_qr75-ydFVKSF9Dmo6izg" to "Formula 1"),
         Regex("tennis/atp|atp tour", RegexOption.IGNORE_CASE) to listOf("UCbcxFkd6B9xUU54InHv4Tig" to "ATP Tour"),
+        // Every UEFA competition (Champions League, Europa League, Conference League, Nations League, EURO and its
+        // qualifiers, Super Cup, the women's ones): UEFA's own channel. Matched on the league id only, so the AFC, CAF and
+        // CONCACAF "Champions" competitions are not given UEFA's videos.
+        Regex("^soccer/uefa\\.", RegexOption.IGNORE_CASE) to listOf("UCyGa1YEx9ST66rYrJTGIKOw" to "UEFA"),
+        Regex("^soccer/ita\\.1$", RegexOption.IGNORE_CASE) to listOf("UCBJeMCIeLQos7wacox4hmLQ" to "Serie A"),
+        Regex("^soccer/usa\\.1$", RegexOption.IGNORE_CASE) to listOf("UCSZbXT5TLLW_i-5W8FZpFsg" to "MLS"),
+        Regex("^football/nfl$", RegexOption.IGNORE_CASE) to listOf("UCDVYQ4Zhbm3S2dlz7P1GBDg" to "NFL"),
+        Regex("^hockey/nhl$", RegexOption.IGNORE_CASE) to listOf("UCqFMzb-4AUf6WAIbl132QKA" to "NHL"),
+        Regex("^baseball/mlb$", RegexOption.IGNORE_CASE) to listOf("UCoLrcjPV5PbUrUyXq5mjc_A" to "MLB"),
     )
 
     private fun channelsFor(league: League): List<Pair<String, String>> =
@@ -89,12 +100,16 @@ internal object SportsHighlights {
             val id = tag(b, "yt:videoId") ?: continue
             val title = unescape(tag(b, "title") ?: continue)
             if (isShort(title)) continue
+            // YouTube's feed links a Short as youtube.com/shorts/<id> (a normal upload as /watch?v=): the card gets the icon.
+            val short = SHORTS_LINK.containsMatchIn(b)
             val thumb = Regex("<media:thumbnail[^>]*url=\"([^\"]+)\"").find(b)?.groupValues?.get(1) ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
             val at = tag(b, "published")?.let { SportsFeeds.parseIso(it) } ?: 0L
-            out += Clip("yt:$id", title, kindOf(title), null, thumb, "https://www.youtube.com/watch?v=$id", from, at)
+            out += Clip("yt:$id", title, kindOf(title), null, thumb, "https://www.youtube.com/watch?v=$id", from, at, short)
         }
         return out
     }
+
+    private val SHORTS_LINK = Regex("<link[^>]+href=\"https?://(?:www\\.|m\\.)?youtube\\.com/shorts/")
 
     /** Vertical clips and reaction snippets are not what the row is for. */
     private fun isShort(title: String) = title.contains("#shorts", true)
@@ -137,7 +152,7 @@ internal object SportsHighlights {
             val thumb = o?.optString("thumbnail")?.takeIf { it.startsWith("http") }
                 ?: o?.optJSONObject("posterImages")?.optJSONObject("default")?.optString("href")?.takeIf { it.startsWith("http") }
             val at = (o?.optString("lastModified")?.ifBlank { null } ?: o?.optString("originalPublishDate")?.ifBlank { null })?.let { SportsFeeds.parseIso(it) } ?: 0L
-            Clip(v.id, v.title, if (v.kind == SportsVideos.Kind.RECAP) ClipKind.RECAP else kindOf(v.title), v.seconds, thumb, v.url, "ESPN", at)
+            Clip(v.id, v.title, if (v.kind == SportsVideos.Kind.RECAP) ClipKind.RECAP else kindOf(v.title), v.seconds, thumb, v.url, "ESPN", at, v.short)
         }
     }
 
@@ -156,6 +171,22 @@ internal object SportsHighlights {
         // An empty answer is kept only briefly (it may be a failed feed), so the row tries again soon.
         synchronized(cache) { cache[key] = (if (list.isEmpty()) System.currentTimeMillis() - TTL_MS + 60_000L else System.currentTimeMillis()) to list }
         list
+    }
+
+    /**
+     * A finished game's highlights and recaps from its league's row (the official channel's uploads and ESPN's league
+     * videos): the ones naming both teams that came out after the game started and within a few days of it (see YtMatch).
+     * No request of its own: the row's list, kept a quarter of an hour, is shared with the league page.
+     */
+    suspend fun forGame(league: League, ev: SportsEvent): List<Clip> {
+        if (ev.away == null || ev.home == null) return emptyList()
+        val clips = forLeague(league)
+        if (clips.isEmpty()) return emptyList()
+        val m = YtMatch.of(ev, league.sport)
+        return clips.filter { c ->
+            (c.kind == ClipKind.HIGHLIGHTS || c.kind == ClipKind.RECAP) && c.publishedMs > 0 &&
+                m.channelFits(c.title, c.publishedMs, league.sport.name, false)
+        }
     }
 
     /**
