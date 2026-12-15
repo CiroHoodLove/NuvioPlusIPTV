@@ -32,7 +32,7 @@ internal object ModernLook {
     fun applySwitch(wanted: Boolean) { on = available && wanted }
 
     fun detectAvailable(context: android.content.Context) {
-        available = context.packageName.endsWith(".test") || com.nuvio.tv.BuildConfig.DEBUG
+        available = true
     }
 
     val Background = Color(0xFF000000)   // screen: pure OLED black
